@@ -56,4 +56,13 @@ for (const [model, expected] of required) {
   assert.equal(item.shutterType, 'Global', `${model} shutter mismatch`);
 }
 
+// 可调焦镜头（倍率有区间）在推荐里必须保留"工作倍率"，并且从推荐跳回组合计算时带过去，
+// 否则界面会显示两组互相矛盾的 FOV（历史 bug）。数值一致性由 verify-fov-recommend.mjs 守。
+const recommend = read('src/fov/domain/recommend.ts');
+assert.ok(recommend.includes('fixedItems') && recommend.includes('adjustableItems'), '推荐结果必须按固定倍率 / 可调焦分组');
+assert.ok(recommend.includes('zoomHeadroom'), '可调焦组必须有倍率余量排序键');
+assert.ok(workbench.includes('function RecommendationTable'), '分组表格组件缺失');
+assert.ok(workbench.includes('setPinned(') && workbench.includes('activePin'), '查看推荐项时必须把工作倍率带到组合计算');
+assert.ok(css.includes('.magnification-note') && css.includes('.pinned-banner'), '倍率提示样式缺失');
+
 console.log(`verify-fov-update: PASS (${cameras.length} cameras, ${required.size} spreadsheet models checked)`);

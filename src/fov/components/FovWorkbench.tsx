@@ -1,11 +1,9 @@
-"use client";
-
 import { useMemo, useState } from "react";
 import "../fov.css";
 import cameraDefaultsJson from "../data/cameras.json";
 import lensDefaultsJson from "../data/lenses.json";
 import { checkCompatibility, isExplicitlyIncompatible } from "../domain/compatibility";
-import { calculateFov } from "../domain/fov";
+import { calculateFov, effectiveMagnification, magnificationRange, type MagnificationRange } from "../domain/fov";
 import { recommendCombinations, type Recommendation, type ResolutionStatus } from "../domain/recommend";
 import type { Camera, CompatibilityResult, FovResult, Lens } from "../domain/types";
 import { useDeviceLibrary } from "../hooks/useDeviceLibrary";
@@ -22,6 +20,8 @@ const number = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximu
 const percent = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const magnificationNumber = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 0, maximumFractionDigits: 4 });
 const formatMicron = (valueMm: number | null) => valueMm === null ? "—" : (valueMm * 1000).toFixed(1);
+/** 两端相等（差值小于显示精度）时只显示一个数，避免出现 "20.44 – 20.44" 这种假区间 */
+const formatSpan = (a: number, b: number) => Math.abs(b - a) < 0.005 ? number.format(a) : `${number.format(a)} – ${number.format(b)}`;
 
 export function FovWorkbench({
   onBack,
@@ -54,6 +54,14 @@ export function FovWorkbench({
   const [toleranceMm, setToleranceMm] = useState("");
   const [showIncompatible, setShowIncompatible] = useState(false);
   const [recommendations, setRecommendations] = useState<ReturnType<typeof recommendCombinations> | null>(null);
+  // 从"按目标推荐"点进"组合计算"时，可调焦镜头必须沿用推荐算出的工作倍率，
+  // 否则组合计算会用标称倍率重算，两边 FOV 对不上（曾经就是这样）。
+  const [pinned, setPinned] = useState<{
+    cameraId: string;
+    lensId: string;
+    magnification: number;
+    range: MagnificationRange | null;
+  } | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
 
@@ -86,19 +94,26 @@ export function FovWorkbench({
     ? lensId
     : filteredLenses[0]?.id || "";
   const selectedLens = library.lenses.find((item) => item.id === effectiveLensId);
+  const selectedRange = selectedLens ? magnificationRange(selectedLens) : null;
+  const selectedNominal = (() => {
+    if (!selectedLens) return null;
+    try { return effectiveMagnification(selectedLens); } catch { return null; }
+  })();
+  const activePin =
+    pinned && pinned.cameraId === selectedCamera?.id && pinned.lensId === selectedLens?.id ? pinned : null;
   const manual = useMemo<
     { fov: FovResult; compatibility: CompatibilityResult } | { error: string } | null
   >(() => {
     if (!selectedCamera || !selectedLens) return null;
     try {
       return {
-        fov: calculateFov(selectedCamera, selectedLens),
+        fov: calculateFov(selectedCamera, selectedLens, activePin?.magnification),
         compatibility: checkCompatibility(selectedCamera, selectedLens),
       };
     } catch (error) {
       return { error: error instanceof Error ? error.message : "无法计算" };
     }
-  }, [selectedCamera, selectedLens]);
+  }, [selectedCamera, selectedLens, activePin]);
 
   const runRecommendations = async () => {
     const widthMm = Number(targetWidth);
@@ -108,7 +123,10 @@ export function FovWorkbench({
       return;
     }
     const margin = Number(marginMm) || 0;
-    const tolerance = toleranceEnabled ? Number(toleranceMm) : null;
+    // 勾了但没填 T（或填 0/负数）= 没要求，按未启用处理。必须显式判 >0：
+    // 之前 Number("") 得 0 会静默当 null 传下去，界面还照常显示"达标"徽章，误导性很强。
+    const toleranceValue = Number(toleranceMm);
+    const tolerance = toleranceEnabled && toleranceValue > 0 ? toleranceValue : null;
     const cameras = visibleCameras.filter((item) => !cameraBrand || item.brand === cameraBrand);
     const lenses = visibleLenses.filter((item) => !lensBrand || item.brand === lensBrand);
     // 全品牌时是 1147×426 ≈ 48.8 万组合同的同步枚举（实测简化内层循环就要约 190 ms，
@@ -120,14 +138,30 @@ export function FovWorkbench({
         cameras,
         lenses,
         { widthMm: widthMm + margin, heightMm: heightMm + margin },
-        { allowRotate, includeReview, limit: 100, toleranceMm: tolerance && tolerance > 0 ? tolerance : null, includeUnknownResolution: includeUnknownRes },
+        { allowRotate, includeReview, limit: 100, toleranceMm: tolerance, includeUnknownResolution: includeUnknownRes },
       ),
     );
   };
 
   const inspect = (item: Recommendation) => {
+    // 清掉组合计算里的品牌/关键词过滤：否则推荐项可能不在 filteredCameras 里，
+    // effectiveCameraId 会回落到列表第一台，看到的根本不是推荐的那台相机。
+    setCameraQuery("");
+    setLensQuery("");
+    setCameraBrand("");
+    setLensBrand("");
     setCameraId(item.camera.id);
     setLensId(item.lens.id);
+    setPinned(
+      item.adjustable
+        ? {
+            cameraId: item.camera.id,
+            lensId: item.lens.id,
+            magnification: item.fov.magnification,
+            range: item.magnificationRange,
+          }
+        : null,
+    );
     setMode("manual");
   };
 
@@ -191,7 +225,7 @@ export function FovWorkbench({
                 onQuery={setCameraQuery}
                 items={filteredCameras}
                 value={effectiveCameraId}
-                onChange={setCameraId}
+                onChange={(value) => { setPinned(null); setCameraId(value); }}
               />
               <DevicePicker
                 label="镜头"
@@ -202,7 +236,7 @@ export function FovWorkbench({
                 onQuery={setLensQuery}
                 items={filteredLenses}
                 value={effectiveLensId}
-                onChange={setLensId}
+                onChange={(value) => { setPinned(null); setLensId(value); }}
               />
 
               <label className="check-row lens-compat-toggle">
@@ -227,6 +261,22 @@ export function FovWorkbench({
                 </div>
               )}
 
+              {selectedRange && (
+                <div className={`magnification-note${activePin ? " magnification-note--pinned" : ""}`}>
+                  <p>
+                    该镜头倍率可调 <b>{magnificationNumber.format(selectedRange.min)}–{magnificationNumber.format(selectedRange.max)}×</b>
+                    {activePin
+                      ? `，当前按推荐的工作倍率 ${magnificationNumber.format(activePin.magnification)}× 计算。`
+                      : `，当前按标称倍率 ${selectedNominal === null ? "—" : magnificationNumber.format(selectedNominal)}× 计算。`}
+                  </p>
+                  {activePin && (
+                    <button type="button" onClick={() => setPinned(null)}>
+                      改用标称倍率 {selectedNominal === null ? "" : `${magnificationNumber.format(selectedNominal)}×`}
+                    </button>
+                  )}
+                </div>
+              )}
+
               <aside className="usage-tips">
                 <b><span aria-hidden="true">!</span> 使用提示</b>
                 <p>• 左侧选择相机与镜头，右侧将自动计算实际视野与精度。</p>
@@ -238,12 +288,21 @@ export function FovWorkbench({
               <span className="panel-index">02 / RESULT</span>
               <h2 id="manual-result-title">实际视野与精度</h2>
               {manual && "fov" in manual && selectedCamera && selectedLens ? (
-                <ReportResult
-                  camera={selectedCamera}
-                  lens={selectedLens}
-                  fov={manual.fov}
-                  compatibility={manual.compatibility}
-                />
+                <>
+                  {activePin && activePin.range && (
+                    <p className="pinned-banner">
+                      本结果按推荐给出的工作倍率 <b>{magnificationNumber.format(activePin.magnification)}×</b> 计算
+                      （该镜头可调 {magnificationNumber.format(activePin.range.min)}–{magnificationNumber.format(activePin.range.max)}×，
+                      标称 {selectedNominal === null ? "—" : `${magnificationNumber.format(selectedNominal)}×`}）。
+                    </p>
+                  )}
+                  <ReportResult
+                    camera={selectedCamera}
+                    lens={selectedLens}
+                    fov={manual.fov}
+                    compatibility={manual.compatibility}
+                  />
+                </>
               ) : (
                 <p className="empty-state">{manual && "error" in manual ? manual.error : "请选择相机和镜头。"}</p>
               )}
@@ -327,6 +386,11 @@ export function FovWorkbench({
                       onChange={(event) => setToleranceMm(event.target.value)}
                       placeholder="如 0.15"
                     />
+                    <small>
+                      T 是<strong>总带宽（USL − LSL）</strong>，不是 ± 值：标注 ±0.075 就填 0.15。
+                      判定线：≤ T/10 理想、≤ T/8 可用，超过 T/8 排除。
+                      {!(Number(toleranceMm) > 0) && <em>未填写，本次不按公差筛选。</em>}
+                    </small>
                   </label>
                 </>
               )}
@@ -335,7 +399,7 @@ export function FovWorkbench({
               </button>
               <p className="formula-note">
                 按「宽 + 余量」×「高 + 余量」搜索覆盖组合，避免画面刚好顶满目标边缘。
-                {toleranceEnabled && " 并按 T/10 准则判定解析度。"}
+                {toleranceEnabled && " 公差带按总带宽 T 判定：理想 ≤ T/10、可用 ≤ T/8。"}
               </p>
             </section>
 
@@ -350,79 +414,59 @@ export function FovWorkbench({
               ) : recommendations.items.length ? (
                 <>
                   <p className="match-summary">
-                    找到 <b>{recommendations.totalMatches}</b> 个组合，显示最接近目标的前 {recommendations.items.length} 个。
-                    {toleranceEnabled && recommendations.exclusions.insufficientResolution > 0 && (
-                      <> 其中解析度不达标或无法判定的 <b>{recommendations.exclusions.insufficientResolution}</b> 个已排除。</>
+                    共 <b>{recommendations.totalMatches}</b> 个可覆盖组合：固定倍率 <b>{recommendations.totals.fixed}</b>、可调焦 <b>{recommendations.totals.adjustable}</b>。
+                    {recommendations.criteria && (
+                      <>
+                        {" "}解析度门槛 ≤ {formatMicron(recommendations.criteria.idealMm)} μm（T/10 理想）/
+                        ≤ {formatMicron(recommendations.criteria.usableMm)} μm（T/8 可用）：
+                        理想 <b>{recommendations.resolutionTotals.ideal}</b>、
+                        可用 <b>{recommendations.resolutionTotals.usable}</b>、
+                        不达标已排除 <b>{recommendations.exclusions.insufficientResolution}</b>
+                        {recommendations.exclusions.resolutionUnknown > 0 && (
+                          <>、镜头缺解析度资料已排除 <b>{recommendations.exclusions.resolutionUnknown}</b>（勾选下方的
+                            “包含缺少解析度资料的组合”可保留并标注为未知）</>
+                        )}
+                        。
+                      </>
                     )}
                   </p>
-                  <div className="recommendation-table-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>相机 / 镜头</th>
-                          <th>FOV（mm）</th>
-                          <th>超出目标</th>
-                          <th>精度</th>
-                          {toleranceEnabled && <th>解析度判定</th>}
-                          <th>状态</th>
-                          <th>操作</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {recommendations.items.map((item) => (
-                          <tr key={item.id}>
-                            <td>
-                              <b>{item.camera.model}</b>
-                              <span className="rec-sub">{item.lens.model} · {magnificationNumber.format(item.fov.magnification)}×</span>
-                            </td>
-                            <td>{number.format(item.fov.widthMm)} × {number.format(item.fov.heightMm)}</td>
-                            <td>
-                              +{number.format(item.widthOverMm)} / +{number.format(item.heightOverMm)}
-                              <span className="rec-sub">{percent.format(item.widthOverRate * 100)}% / {percent.format(item.heightOverRate * 100)}%</span>
-                            </td>
-                            <td>{number.format(item.fov.umPerPixelX)} μm/px</td>
-                            {toleranceEnabled && (
-                              <td className="resolution-cell">
-                                <div className="resolution-value">
-                                  <b>{item.lensResolutionMm === null ? "—" : `${formatMicron(item.effectiveResolutionMm)} μm`}</b>
-                                  <ResolutionBadge status={item.resolutionStatus} />
-                                </div>
-                                {item.lensResolutionMm !== null && (
-                                  <span className="rec-sub">像元 {formatMicron(item.pixelMm)} μm · 镜头 {formatMicron(item.lensResolutionMm)} μm</span>
-                                )}
-                              </td>
-                            )}
-                            <td className="status-cell"><StatusBadge status={item.compatibility.status} rotated={item.rotated} /></td>
-                            <td className="action-cell">
-                              <button
-                                type="button"
-                                aria-label={`查看 ${item.camera.model} 与 ${item.lens.model}`}
-                                onClick={() => inspect(item)}
-                              >
-                                查看
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  {recommendations.fixedItems.length > 0 && (
+                    <RecommendationTable
+                      title="固定倍率镜头"
+                      note="FOV 是该镜头在标称倍率下的原生视野，直接覆盖目标；「超出目标+余量」即实际富余量（相对目标尺寸加拍摄余量后的画面）。"
+                      items={recommendations.fixedItems}
+                      total={recommendations.totals.fixed}
+                      showResolution={recommendations.criteria !== null}
+                      onInspect={inspect}
+                    />
+                  )}
+                  {recommendations.adjustableItems.length > 0 && (
+                    <RecommendationTable
+                      title="可调焦镜头"
+                      note="FOV 按「刚好覆盖目标所需的工作倍率」计算，因此同一台相机下会与目标尺寸一致；差异在可调范围、倍率区间与工作距离。"
+                      items={recommendations.adjustableItems}
+                      total={recommendations.totals.adjustable}
+                      showResolution={recommendations.criteria !== null}
+                      showFovRange
+                      onInspect={inspect}
+                    />
+                  )}
                 </>
               ) : (
                 <div className="empty-state target-empty-state">
                   <b>没有完整覆盖且兼容的组合</b>
                   <p>
                     FOV 不足 {recommendations.exclusions.insufficientFov}；接口/像圈限制 {recommendations.exclusions.mountOrCircle}；资料缺失 {recommendations.exclusions.missingData}。
-                    {toleranceEnabled && recommendations.exclusions.insufficientResolution > 0 && (
+                    {recommendations.criteria && recommendations.exclusions.insufficientResolution > 0 && (
                       <> 解析度不达标 {recommendations.exclusions.insufficientResolution}；</>
                     )}
-                    {toleranceEnabled && recommendations.exclusions.resolutionUnknown > 0 && (
+                    {recommendations.criteria && recommendations.exclusions.resolutionUnknown > 0 && (
                       <> 镜头缺解析度资料 {recommendations.exclusions.resolutionUnknown}；</>
                     )}
                   </p>
                   <p>
                     可尝试勾选“包含兼容性待确认组合”
-                    {toleranceEnabled && recommendations.exclusions.resolutionUnknown > 0 && "、“包含缺少解析度资料的组合”"}
+                    {recommendations.criteria && recommendations.exclusions.resolutionUnknown > 0 && "、“包含缺少解析度资料的组合”"}
                     ，或调整目标尺寸。
                   </p>
                 </div>
@@ -453,6 +497,138 @@ export function FovWorkbench({
         repository={repository}
         onChanged={library.refresh}
       />
+    </section>
+  );
+}
+
+function RecommendationTable({
+  title,
+  note,
+  items,
+  total,
+  showResolution,
+  showFovRange = false,
+  onInspect,
+}: {
+  title: string;
+  note: string;
+  items: Recommendation[];
+  total: number;
+  /** 只有真的设了公差带才渲染"解析度判定"列；未设时判"未知"不代表达标 */
+  showResolution: boolean;
+  showFovRange?: boolean;
+  onInspect: (item: Recommendation) => void;
+}) {
+  return (
+    <section className={showFovRange ? "rec-group rec-group--range" : "rec-group"} aria-label={title}>
+      <div className="rec-group-head">
+        <h3>
+          {title}
+          <span>{total} 组可覆盖</span>
+        </h3>
+        <p>{note}</p>
+      </div>
+      <div className="recommendation-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>相机 / 镜头</th>
+              <th>
+                工作倍率
+                <span className="th-sub">计算所用</span>
+              </th>
+              <th>
+                FOV（mm）
+                <span className="th-sub">@ 工作倍率</span>
+              </th>
+              {showFovRange && (
+                <th>
+                  FOV 可调范围（mm）
+                  <span className="th-sub">宽（窄 → 宽）/ 高</span>
+                </th>
+              )}
+              <th>
+                超出目标+余量
+                <span className="th-sub">相对目标 + 拍摄余量</span>
+              </th>
+              <th>精度</th>
+              {showResolution && <th>解析度判定</th>}
+              <th>状态</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((item) => (
+              <tr key={item.id}>
+                <td>
+                  <b>{item.camera.model}</b>
+                  <span className="rec-sub">
+                    {item.lens.model}
+                    {item.adjustable && item.magnificationRange
+                      ? ` · 可调 ${magnificationNumber.format(item.magnificationRange.min)}–${magnificationNumber.format(item.magnificationRange.max)}×`
+                      : " · 固定倍率"}
+                    {item.lens.workingDistanceMm ? ` · WD ${number.format(item.lens.workingDistanceMm)} mm` : ""}
+                  </span>
+                </td>
+                <td>
+                  <b>{magnificationNumber.format(item.fov.magnification)}×</b>
+                  {item.adjustable && (
+                    <span className="rec-sub">标称 {magnificationNumber.format(item.nominalMagnification)}×</span>
+                  )}
+                </td>
+                <td>
+                  {number.format(item.fov.widthMm)} × {number.format(item.fov.heightMm)}
+                  {item.adjustable && (
+                    <span className="rec-sub">
+                      标称时 {number.format(item.nominalFov.widthMm)} × {number.format(item.nominalFov.heightMm)}
+                    </span>
+                  )}
+                </td>
+                {showFovRange && (
+                  <td>
+                    {item.fovRange ? (
+                      <>
+                        {formatSpan(item.fovRange.narrow.widthMm, item.fovRange.wide.widthMm)}
+                        <span className="rec-sub">
+                          高 {formatSpan(item.fovRange.narrow.heightMm, item.fovRange.wide.heightMm)}
+                        </span>
+                      </>
+                    ) : "—"}
+                  </td>
+                )}
+                <td>
+                  +{number.format(item.widthOverMm)} / +{number.format(item.heightOverMm)}
+                  <span className="rec-sub">{percent.format(item.widthOverRate * 100)}% / {percent.format(item.heightOverRate * 100)}%</span>
+                </td>
+                <td>{number.format(item.pixelMm * 1000)} μm/px</td>
+                {showResolution && (
+                  <td className="resolution-cell">
+                    <div className="resolution-value">
+                      <b>{item.lensResolutionMm === null ? "—" : `${formatMicron(item.effectiveResolutionMm)} μm`}</b>
+                      <ResolutionBadge status={item.resolutionStatus} />
+                    </div>
+                    {item.lensResolutionMm === null ? (
+                      <span className="rec-sub">镜头无 MTF / 光圈资料，取像元值参考</span>
+                    ) : (
+                      <span className="rec-sub">像元 {formatMicron(item.pixelMm)} μm · 镜头 {formatMicron(item.lensResolutionMm)} μm</span>
+                    )}
+                  </td>
+                )}
+                <td className="status-cell"><StatusBadge status={item.compatibility.status} rotated={item.rotated} /></td>
+                <td className="action-cell">
+                  <button
+                    type="button"
+                    aria-label={`查看 ${item.camera.model} 与 ${item.lens.model}`}
+                    onClick={() => onInspect(item)}
+                  >
+                    查看
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }
@@ -517,7 +693,7 @@ function StatusBadge({
 }
 
 function ResolutionBadge({ status }: { status: ResolutionStatus }) {
-  const label = status === "pass" ? "达标" : status === "fail" ? "不足" : "未知";
+  const label = status === "ideal" ? "理想" : status === "usable" ? "可用" : status === "fail" ? "不足" : "未知";
   return <span className={`resolution-badge resolution-badge--${status}`}>{label}</span>;
 }
 

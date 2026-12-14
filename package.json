@@ -12,6 +12,8 @@
     "verify:correlation": "node scripts/verify-correlation-parser.mjs",
     "verify:correlation-e2e": "node scripts/verify-correlation-e2e.mjs",
     "verify:fov": "node scripts/verify-fov-update.mjs",
+    "verify:fov-recommend": "node scripts/verify-fov-recommend.mjs",
+    "verify:fov-e2e": "node scripts/verify-fov-e2e.mjs",
     "verify:launcher": "node scripts/verify-launcher.mjs",
     "verify:workspace": "node scripts/verify-workspace-navigation.mjs",
     "verify:case-query-po": "node scripts/verify-case-query-po.mjs",
