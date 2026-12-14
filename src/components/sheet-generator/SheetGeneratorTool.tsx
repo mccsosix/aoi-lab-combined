@@ -24,17 +24,17 @@ const DEFAULT_COLORS = ['#00B0F0', '#FFC000', '#92D050', '#FF6B6B', '#B4A7D6', '
 const MAX_PRODUCT_COUNT = 50;
 const MAX_SEATING_COUNT = 20;
 const MAX_TOTAL_ROWS = 50_000;
-/** 相关性「测量数据行数」输入框的 max，与 JSX 里的 max={20} 保持一致。 */
-const MAX_CORR_DATA_ROWS = 20;
 
 /**
- * VPP 导入会用"所有项目点数之和"回填相关性行数，但该输入框有 max 上界，
- * 二者矛盾会导致受控值超出 max（输入框显示与校验不一致）。
- * 这里统一收敛到 [1, MAX_CORR_DATA_ROWS]。
+ * 相关性「测量数据行数」不设业务上限：现场产品的测点数量经常超过 20，
+ * 历史上 max={20} 会把多出来的测点静默截断，表格直接少写行。
+ * 真正防"标签页假死"的是上面的 MAX_TOTAL_ROWS 工作量护栏。
+ *
+ * 这个函数同时用于 VPP 导入回填（所有项目点数之和）：不封顶，只保证是 >= 1 的整数。
  */
 function clampDataRows(n: number): number {
   if (!Number.isFinite(n) || n <= 0) return 0;
-  return Math.min(MAX_CORR_DATA_ROWS, Math.max(1, Math.round(n)));
+  return Math.max(1, Math.round(n));
 }
 
 /**
@@ -168,13 +168,13 @@ export default function SheetGeneratorTool({ onClose, showClose = true }: Props)
         color: p.color,
         tolerance: p.tolerance,
       })));
-      // Auto-fill correlation data rows from total points
+      // Auto-fill correlation data rows from total points（不封顶，有多少点回填多少行）
       const totalPoints = vppProjects.reduce((sum, p) => sum + (p.pointCount || 0), 0);
       const clamped = clampDataRows(totalPoints);
       if (clamped > 0) setCorrDataRows(clamped);
       setStatus({
-        msg: clamped < totalPoints
-          ? `已替换为 ${vppProjects.length} 个测量项目（VPP 共 ${totalPoints} 点，已收敛为 ${clamped} 行以符合输入上限）`
+        msg: clamped > 0
+          ? `已替换为 ${vppProjects.length} 个测量项目（VPP 共 ${totalPoints} 点，测量数据行数已回填为 ${clamped}）`
           : `已替换为 ${vppProjects.length} 个测量项目`,
         type: 'success',
       });
@@ -376,12 +376,12 @@ export default function SheetGeneratorTool({ onClose, showClose = true }: Props)
               ) : (
                 <label className="generator-field">
                   <span>测量数据行数</span>
-                  <input type="number" min={1} max={MAX_CORR_DATA_ROWS} value={corrDataRows}
+                  <input type="number" min={1} value={corrDataRows}
                     onChange={e => {
                       const v = parseInt(e.target.value);
-                      setCorrDataRows(isNaN(v) || v < 1 ? 1 : Math.min(MAX_CORR_DATA_ROWS, v));
+                      setCorrDataRows(isNaN(v) || v < 1 ? 1 : v);
                     }} />
-                  <small>每个产品的测量点数</small>
+                  <small>每个产品的测量点数，按实际填写（不设上限）</small>
                 </label>
               )}
             </div>
