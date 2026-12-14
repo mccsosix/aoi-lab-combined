@@ -140,20 +140,20 @@ function createRepeatSheet(
       }
     }
 
+    // 每个测量项目一条条件格式规则，覆盖它在 6sigma 行的整段列（旧实现逐格各写一条：
+    // 50 产品 × 20 点位 = 1000 条规则/Sheet，文件膨胀且 Excel 打开明显变慢）。
     for (const cm of colMap) {
-      for (let m = 0; m < cm.project.pointCount; m++) {
-        const ref = `${colLetter(cm.start + m)}${s6}`;
-        ws.addConditionalFormatting({
-          ref,
-          rules: [{
-            type: 'cellIs', operator: 'greaterThan', formulae: ['0.2'], priority: 1,
-            style: {
-              fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE6B0B0' } },
-              font: { color: { argb: 'FFFF0000' }, name: '等线', size: 11 },
-            },
-          }],
-        });
-      }
+      const ref = `${colLetter(cm.start)}${s6}:${colLetter(cm.end)}${s6}`;
+      ws.addConditionalFormatting({
+        ref,
+        rules: [{
+          type: 'cellIs', operator: 'greaterThan', formulae: ['0.2'], priority: 1,
+          style: {
+            fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE6B0B0' } },
+            font: { color: { argb: 'FFFF0000' }, name: '等线', size: 11 },
+          },
+        }],
+      });
     }
   }
   return ws;

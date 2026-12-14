@@ -57,8 +57,9 @@ export async function generateCorrelation(
     await yieldToUI();
     try {
       return await injectCharts(buffer, chartRefs);
-    } catch (_) {
-      // Fallback: return buffer without charts
+    } catch (err) {
+      // 图表注入失败时退回"无图表"版本，但要留下线索，否则用户只会看到"图表没了"
+      console.warn('[correlation] chart injection failed, falling back to workbook without charts', err);
     }
   }
 
@@ -115,8 +116,9 @@ function createCorrSheet(wb: ExcelJS.Workbook, name: string, c: CorrelationConfi
       ws.getCell(rr, gap).value = { formula: `=${colLetter(cp)}${rr}-${colLetter(qv)}${rr}` };
       ws.getCell(rr, gap).font = FONT;
       ws.getCell(rr, gap).alignment = CA;
-      gapCols.push(`${colLetter(gap)}${rr}`);
     }
+    // 每个产品一条 GAP 列区间规则（旧实现逐格各写一条，规则数 = 产品数 × 测量点数）
+    gapCols.push(`${colLetter(gap)}${ds}:${colLetter(gap)}${de}`);
 
     const refRow = de + 1;
     ws.getCell(refRow, cp).value = 0;

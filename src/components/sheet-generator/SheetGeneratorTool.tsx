@@ -55,6 +55,18 @@ const templates = [
   { id: 'correlation' as const, title: '相关性评估', note: '对照两组测量数据，生成相关性表格' },
 ];
 
+/** 解析数字输入；空串 / 非数字才回退默认值，0 是合法输入。 */
+function parseNumberOr(raw: string | number, fallback: number): number {
+  const n = typeof raw === 'number' ? raw : parseFloat(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+/** 去掉 Windows 文件名非法字符，避免 showSaveFilePicker 抛 TypeError 或下载名被浏览器改乱。 */
+function sanitizeFileName(name: string): string {
+  const cleaned = name.replace(/\.xlsx$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim();
+  return cleaned || 'CCD_表格';
+}
+
 export default function SheetGeneratorTool({ onClose, showClose = true }: Props) {
   const [mode, setMode] = useState<Mode>('repeatability');
   const [productCount, setProductCount] = useState(10);
@@ -236,8 +248,10 @@ export default function SheetGeneratorTool({ onClose, showClose = true }: Props)
         buffer = await generateCorrelation({
           productCount, seatingCount, angles,
           dataRows: corrDataRows,
-          gapUpper: parseFloat(gapUpper) || 0.015,
-          gapLower: parseFloat(gapLower) || -0.015,
+          // 用 Number.isFinite 而不是 `|| 默认值`：后者会把用户故意填的 0 当成"没填"，
+          // 例如 GAP 下限填 0 会被悄悄换成 -0.015，生成的条件格式与界面上看到的不一致。
+          gapUpper: parseNumberOr(gapUpper, 0.015),
+          gapLower: parseNumberOr(gapLower, -0.015),
           includeR2, includeChart,
         }, (cur, total, name) => {
           setProgress(Math.round(cur / total * 100));
@@ -246,9 +260,12 @@ export default function SheetGeneratorTool({ onClose, showClose = true }: Props)
       }
 
       const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-      const finalName = (fileName.trim() || defaultFileName) + '.xlsx';
+      const finalName = sanitizeFileName(fileName.trim() || defaultFileName) + '.xlsx';
 
-      // prefer File System Access API for folder picker
+      // 优先用 File System Access API 让用户选保存位置。
+      // 注意：showSaveFilePicker 需要"用户手势"，而大表生成可能耗时数秒，
+      // 手势在 Chrome 里约 5 秒后过期 → 抛 SecurityError。这种情况退回普通下载，而不是报"生成失败"。
+      let saved = false;
       if ('showSaveFilePicker' in window) {
         try {
           const handle = await (window as any).showSaveFilePicker({
@@ -263,16 +280,20 @@ export default function SheetGeneratorTool({ onClose, showClose = true }: Props)
           await writable.close();
           setProgress(100); setProgressText('保存完成');
           setStatus({ msg: '保存成功！', type: 'success' });
+          saved = true;
         } catch (err) {
-          if ((err as DOMException).name === 'AbortError') {
+          const name = (err as DOMException)?.name;
+          if (name === 'AbortError') {
             setProgress(100); setProgressText('已取消');
             setStatus({ msg: '已取消保存', type: 'success' });
-          } else {
+            saved = true;
+          } else if (name !== 'SecurityError' && name !== 'NotAllowedError') {
             throw err;
           }
+          // SecurityError / NotAllowedError：手势过期或被策略禁止 → 落到下面的普通下载
         }
-      } else {
-        // fallback: direct browser download
+      }
+      if (!saved) {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -280,7 +301,8 @@ export default function SheetGeneratorTool({ onClose, showClose = true }: Props)
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+        // 立即 revoke 在部分浏览器会让下载被取消，延后释放
+        window.setTimeout(() => URL.revokeObjectURL(url), 10000);
         setProgress(100); setProgressText('生成完成');
         setStatus({ msg: '下载成功！', type: 'success' });
       }
