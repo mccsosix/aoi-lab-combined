@@ -32,6 +32,54 @@ export type ImagePageKind = "plain" | "special";
 /** 页面坐标系（pt，720×540，4:3）里的一个矩形 */
 export type Box = { xPt: number; yPt: number; wPt: number; hPt: number };
 
+/** 页面坐标系（pt）里的一个点 —— 连接符用两端点表示，不用矩形 */
+export type Pt = { x: number; y: number };
+
+/**
+ * 工站环境小图（【2.硬體設定】页右侧那张示意图）的组件类型。
+ *
+ * 用户 2026-10-22 定的口径：**组件式自搭** —— 工具给一盘子组件，用户自己摆，
+ * 不再把源报告那张固定光路图原样带进每一份产物（那是上一个案子的图，会误导人）。
+ * 组件清单：矩形 / 椭圆 / 直线 / 箭头 / 文本 / 尺寸标注 / 上传图片。
+ *
+ * 坐标与影像页同一套口径：页面 pt（720×540），EMU 只在最后一步乘 12700。
+ */
+export type StationNodeKind = "rect" | "ellipse" | "line" | "text" | "dim" | "image";
+
+/** 尺寸标注绑定的 4 个口径 —— 值来自工站的 `marks`（其中 228 = 镜头工作距离，选镜头时自动带入） */
+export type DimMarkKey = "mark228" | "mark100" | "mark80" | "mark30_100";
+
+/** 工站环境小图里的一个组件。`box` 用于矩形类；`a`/`b` 只用于直线类 */
+export type StationNode = {
+  /** 稳定标识，UI 选择/增删用；不参与呈现（XML 里的 id 由生成器重新发号） */
+  id: string;
+  kind: StationNodeKind;
+  /** rect / ellipse / text / dim / image 的矩形（页面 pt） */
+  box?: Box;
+  /** line 的两个端点（页面 pt） */
+  a?: Pt;
+  b?: Pt;
+  /** 文本类组件的文字；dim 的文字**不存这里**（实时取 marks 的值） */
+  text?: string;
+  /** dim：绑定哪个标注口径 */
+  mark?: DimMarkKey;
+  /** rect 的填充色 / ellipse 的填充色（6 位 hex，不含 #） */
+  fill?: string;
+  /** rect / ellipse / line 的描边色（6 位 hex） */
+  lineColor?: string;
+  /** 文字颜色（text / dim，6 位 hex） */
+  color?: string;
+  /** 文字字号（pt，text / dim） */
+  fontSizePt?: number;
+  /** line 的 B 端是否箭头 */
+  arrow?: boolean;
+  /** image 组件的图（已降采样，与影像页同一口径） */
+  image?: UploadedImage | null;
+};
+
+/** 一个工站的工站环境小图。缺省 = 还没搭过（生成时按默认版式播种，见 spec.ts） */
+export type StationDiagram = { nodes: StationNode[] };
+
 /**
  * 红圈。坐标是**相对所属图片自身**的归一化框（0..1），
  * 所以之后重排图片（自动摆放或手拖）时圈跟着图走，不需要重算。
@@ -123,6 +171,12 @@ export type StationSpec = {
   /** DOF 折减因子：报告口径 = 标称 DOF × 该值（本厂通用 0.4） */
   dofDerateFactor?: number;
   /**
+   * 本工站页右侧的**工站环境小图**（用户 2026-10-22 定的组件式自搭）。
+   * 缺省 = 没搭过 → 生成时按源报告光路图的几何播种一份默认版式（`seedStationDiagram`），
+   * 用户在其上增删拖改；显式给 `{ nodes: [] }` = 这一站不要小图（会发告警）。
+   */
+  diagram?: StationDiagram;
+  /**
    * 本工站后面的打光影像段（用户 2026-09-29 定的「工站 → 缺陷 两层」）。
    * 缺省 = 这个工站没有影像页（影像壳会被整页删掉，不留空壳页）。
    */
@@ -182,6 +236,25 @@ export type RequirementSpec = {
   image?: UploadedImage | null;
 };
 
+/**
+ * 【4.結論】页的内容 —— 用户 2026-09-29 拍板、2026-10-22 落地的口径：
+ * **结构化四块**（升級費用 / 工站變更 / 驗證結果 / 改善方向），各一块多行文字。
+ *
+ * 与需求页同一条纪律：**判断性内容一律不代填**，工具只提供结构（块名 + 一行一段），
+ * 文字是人写的。四块全空 = 这一页只有标题条（会发告警，不静默出白页）。
+ * 说明文字里可以用 `**…**` 标红加粗（与影像页说明同口径，星号不印进 PPT）。
+ */
+export type ConclusionSpec = {
+  /** 升級費用，如「78280 RMB」 */
+  cost: string[];
+  /** 工站變更，如「CCD1工站需新增環光，更換彩色相機」 */
+  change: string[];
+  /** 驗證結果，如「1吋產品:共5種密封圈打光及外觀驗證-OK」 */
+  verify: string[];
+  /** 改善方向，如「優化玻璃乘坐結構，避免密封圈貼外壁」 */
+  direction: string[];
+};
+
 export type ReportModel = {
   /** 用的哪族模板（`templates.ts` 的 id）。缺省 = 默认族 */
   templateId?: string;
@@ -190,6 +263,8 @@ export type ReportModel = {
   requirement: RequirementSpec;
   /** 至少 1 个；第 1 个用工站页模板本身，其余克隆 */
   stations: StationSpec[];
+  /** 【4.結論】页四块；没有結論页的族（四合一）忽略它 */
+  conclusion?: ConclusionSpec;
 };
 
 export type DeviceData = { cameras: Camera[]; lenses: Lens[] };

@@ -17,11 +17,17 @@ import { lensResolutionMm } from "../../fov/domain/lens-resolution.ts";
 import type { Camera, Lens } from "../../fov/domain/types.ts";
 import { IMAGE_CAPTION_PREFIX } from "./template-layout.ts";
 import type {
+  Box,
+  ConclusionSpec,
   DeviceData,
+  DimMarkKey,
   ImageGroup,
   ImagePage,
   ImageSlot,
   RequirementSpec,
+  StationDiagram,
+  StationNode,
+  StationNodeKind,
   StationSpec,
   UploadedImage,
 } from "./types.ts";
@@ -214,7 +220,13 @@ export function buildRequireLines(station: StationSpec, cam: Camera | null, magn
   return lines;
 }
 
-/** 一页工站页的全部 token（所有工站页共用同一套 key —— 模板里只有一页工站页，克隆出来的页填各自的值） */
+/**
+ * 一页工站页的全部 token（所有工站页共用同一套 key —— 模板里只有一页工站页，克隆出来的页填各自的值）。
+ *
+ * ⚠️ 光路图的 4 个尺寸标注（228/100/80/30-100）**不在这里** —— 用户 2026-10-22 把工站环境小图
+ * 改成组件式自搭后，它们是画布上的 `dim` 组件（文字实时取 `station.marks`，见 canvas.ts 的
+ * `stationNodeXml`）。模板里对应的 4 个文本框已在 build-template 阶段删掉。
+ */
 export function stationTokens(
   station: StationSpec,
   devices: DeviceData,
@@ -224,10 +236,6 @@ export function stationTokens(
     "st.header": station.header,
     "st.spec": spec.lines,
     "st.require": buildRequireLines(station, findCamera(devices, station.cameraModel), spec.derived.mag),
-    "st.mark228": String(station.marks?.mark228 ?? ""),
-    "st.mark100": String(station.marks?.mark100 ?? ""),
-    "st.mark80": String(station.marks?.mark80 ?? ""),
-    "st.mark30_100": String(station.marks?.mark30_100 ?? ""),
   };
   return { tokens, spec };
 }
@@ -247,6 +255,43 @@ export function reportTokens(model: { cover: [string, string] }): Record<string,
  */
 export function requirementTokens(req: RequirementSpec): Record<string, string | string[]> {
   return { "req.lines": (req.lines ?? []).filter((l) => String(l ?? "").trim().length > 0) };
+}
+
+/* ------------------------------------------------------------------ *
+ * 【4.結論】页：结构化四块（用户 2026-09-29 拍板，2026-10-22 落地）
+ * ------------------------------------------------------------------ */
+
+export const CONCLUSION_BLOCKS: Array<{ key: keyof ConclusionSpec; token: string; header: string }> = [
+  { key: "cost", token: "concl.cost", header: "升級費用：" },
+  { key: "change", token: "concl.change", header: "工站變更：" },
+  { key: "verify", token: "concl.verify", header: "驗證結果：" },
+  { key: "direction", token: "concl.direction", header: "改善方向：" },
+];
+
+/**
+ * 結論页的 token。每一块 = 「块名段 + 用户写的行」，**块名由工具给、内容由人写**：
+ *   · 块名放进 token 值里（而不是模板里的固定段），是为了「这一块没写」时整块消失，
+ *     而不是留一个光秃秃的「驗證結果：」标题 —— 后者看起来像写了但没写完，更糟。
+ *   · 四块全空 = 四个 token 都是空数组 → 展開成 0 段 → 結論页只剩标题条，
+ *     同时由 plan.ts 发告警（漏填不静默）。
+ */
+export function conclusionTokens(concl?: ConclusionSpec): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const b of CONCLUSION_BLOCKS) {
+    const lines = (concl?.[b.key] ?? []).filter((l) => String(l ?? "").trim().length > 0);
+    out[b.token] = lines.length ? [b.header, ...lines] : [];
+  }
+  return out;
+}
+
+/** 結論四块是否全空（UI 校验与 plan 告警共用同一条判据） */
+export function conclusionIsEmpty(concl?: ConclusionSpec): boolean {
+  return CONCLUSION_BLOCKS.every((b) => (concl?.[b.key] ?? []).every((l) => !String(l ?? "").trim()));
+}
+
+/** 新报告的結論：四块全空。**判断性内容不代填** —— 与「占位符绝不代填」同一条纪律 */
+export function emptyConclusion(): ConclusionSpec {
+  return { cost: [], change: [], verify: [], direction: [] };
 }
 
 /**
@@ -361,6 +406,9 @@ export function emptyStation(index: number, headerPrefix = "2.硬體設定-"): S
     marks: { mark228: "", mark100: "", mark80: "", mark30_100: "" },
     measured: {},
     imageGroups: [],
+    // 工站环境小图播种默认版式（源报告光路的几何重建）—— 这是**版式**不是判据内容，
+    // 与影像页「默认自动摆放」同一条口径；用户在其上增删拖改。
+    diagram: seedStationDiagram(),
     // 需求推导那几行的默认值：**全部留空**（公差未知、镜头类型未知），
     // 只有「彩色」是有依据的默认（设备库没有颜色字段，彩机是常态）
     requireLead: "",
@@ -447,4 +495,109 @@ export function emptyImageSlot(prepared: {
     pxH: prepared.pxH,
     circles: [],
   };
+}
+
+/* ------------------------------------------------------------------ *
+ * 工站环境小图：组件式自搭（用户 2026-10-22 定，P2d）
+ * ------------------------------------------------------------------ */
+
+/** 画布中央偏右的落点（工站页左侧是文字区，小图落在右侧） */
+const DIAGRAM_CENTER = { x: 560, y: 320 };
+
+/**
+ * 默认版式 = 源报告 slide3 那张光路图的**几何重建**（组件化，不搬位图）。
+ *
+ * 坐标全部量自源文件（pt）：横条/玻璃/产品/标签/9 根红色尺寸线/4 个蓝色标注的位置
+ * 逐一照搬；相机与镜头在源文件里是一个旋转 90° 的群组，按渲染结果用两个竖直矩形表达。
+ * 为什么播种默认版式而不是给空画布：与影像页「自动摆放 + 可拖拽微调」同一条口径 ——
+ * 纯自由摆放等于让用户从头摆，省的事都还回去了。用户在其上增删拖改即可，
+ * 点「恢复默认版式」随时回到这一份。
+ */
+export function seedStationDiagram(): StationDiagram {
+  const node = (n: Omit<StationNode, "id">): StationNode => ({ ...n, id: nextId("sd") });
+  const rect = (x: number, y: number, w: number, h: number, fill: string, line: string): StationNode =>
+    node({ kind: "rect", box: { xPt: x, yPt: y, wPt: w, hPt: h }, fill, lineColor: line });
+  const text = (x: number, y: number, w: number, h: number, t: string): StationNode =>
+    node({ kind: "text", box: { xPt: x, yPt: y, wPt: w, hPt: h }, text: t, fontSizePt: 9 });
+  const line = (x1: number, y1: number, x2: number, y2: number): StationNode =>
+    node({ kind: "line", a: { x: x1, y: y1 }, b: { x: x2, y: y2 }, lineColor: "FF0000" });
+  const dim = (x: number, y: number, w: number, h: number, mark: DimMarkKey): StationNode =>
+    node({ kind: "dim", box: { xPt: x, yPt: y, wPt: w, hPt: h }, mark, color: "00B0F0", fontSizePt: 14 });
+
+  return {
+    nodes: [
+      // 构件（源报告自右向左：相机 → 镜头 → 光源1 → 产品/玻璃 → 光源2）
+      rect(480, 158, 80, 122, "D9D9D9", "7F7F7F"), // 相机机身（竖直）
+      rect(495, 280, 50, 60, "A6A6A6", "595959"), // 镜头
+      rect(575, 347, 109, 15, "FFF2CC", "BF8F00"), // 光源 1
+      text(610, 347, 101, 18, "光源1"),
+      rect(590, 412, 76, 10, "1A1A1A", "000000"), // 产品
+      rect(579, 424, 101, 10, "00FF00", "00B050"), // 玻璃
+      text(606, 421, 101, 18, "玻璃"),
+      rect(556, 446, 144, 28, "FFF2CC", "BF8F00"), // 光源 2
+      text(610, 449, 101, 18, "光源2"),
+      // 9 根红色尺寸线（源报告 cxnSp 12/17/13/14/10/8/9/7/15 的绝对坐标）
+      line(478, 281, 595, 281),
+      line(488, 281, 488, 446),
+      line(478, 446, 554, 446),
+      line(570, 281, 570, 349),
+      line(558, 361, 586, 361),
+      line(570, 361, 570, 406),
+      line(555, 410, 603, 410),
+      line(537, 423, 585, 423),
+      line(547, 423, 547, 446),
+      // 4 个尺寸标注（蓝色，绑定工站的 marks；228 = 镜头工作距离，选镜头时自动带入）
+      dim(444, 362, 44, 24, "mark228"),
+      dim(531, 302, 44, 24, "mark100"),
+      dim(534, 371, 44, 24, "mark80"),
+      dim(489, 412, 58, 41, "mark30_100"),
+    ],
+  };
+}
+
+/** 组件盘上新组件默认尺寸（pt）—— 都给「看得见抓得着」的大小，落点避开左侧文字区 */
+const NODE_DEFAULTS: Record<StationNodeKind, { w: number; h: number }> = {
+  rect: { w: 80, h: 40 },
+  ellipse: { w: 60, h: 60 },
+  line: { w: 100, h: 0 },
+  text: { w: 110, h: 24 },
+  dim: { w: 44, h: 24 },
+  image: { w: 120, h: 120 },
+};
+
+/**
+ * 组件盘上加一个组件。`mark` 只有 dim 用（UI 负责挑一个还没被占用的口径传进来）。
+ * 图片组件由 UI 拿到文件后另行贴 `image` 字段（与影像页同一套路）。
+ */
+export function emptyStationNode(kind: StationNodeKind, mark?: DimMarkKey): StationNode {
+  const size = NODE_DEFAULTS[kind];
+  const box: Box = {
+    xPt: DIAGRAM_CENTER.x - size.w / 2,
+    yPt: DIAGRAM_CENTER.y - size.h / 2,
+    wPt: size.w,
+    hPt: size.h,
+  };
+  const base: StationNode = { id: nextId("sd"), kind, box };
+  switch (kind) {
+    case "rect":
+      return { ...base, fill: "D9D9D9", lineColor: "7F7F7F" };
+    case "ellipse":
+      return { ...base, fill: "A6A6A6", lineColor: "595959" };
+    case "text":
+      return { ...base, text: "文本", fontSizePt: 12, color: "000000" };
+    case "dim":
+      return { ...base, mark: mark ?? "mark228", color: "00B0F0", fontSizePt: 14 };
+    case "line":
+      return {
+        ...base,
+        box: undefined,
+        a: { x: box.xPt, y: DIAGRAM_CENTER.y },
+        b: { x: box.xPt + size.w, y: DIAGRAM_CENTER.y },
+        lineColor: "FF0000",
+      };
+    case "image":
+      return { ...base, image: null };
+    default:
+      return base;
+  }
 }

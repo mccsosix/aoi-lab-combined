@@ -46,6 +46,7 @@ import {
   picXml,
   relsNameOfPart,
   resolveSlotBoxes,
+  stationNodeXml,
   IMAGE_MAX_BYTES,
   REL_TYPE_IMAGE,
   type PreparedMedia,
@@ -64,7 +65,15 @@ import {
 import { planPages, type PlannedPage } from "./plan.ts";
 import { SlideSurgery, parseSlideIndex, slideRelsName, type PackageParts } from "./surgery.ts";
 import { getFamily, type TemplateFamily, type TemplateLayout } from "./template-layout.ts";
-import type { DeviceData, GenerateOptions, GenerateResult, ImageSlot, ReportModel } from "./types.ts";
+import type {
+  DeviceData,
+  DimMarkKey,
+  GenerateOptions,
+  GenerateResult,
+  ImageSlot,
+  ReportModel,
+  StationDiagram,
+} from "./types.ts";
 import { fillPart, scanTokens } from "./xml.ts";
 
 const SLIDE_PART_RE = /^ppt\/slides\/slide\d+\.xml$/;
@@ -199,6 +208,22 @@ export async function generateReport(
         slideXml: xml,
         image: page.requireImage,
         area: page.requireImageBox,
+        rels,
+        registry,
+        warnings,
+        label: page.label,
+      });
+      xml = built.xml;
+      rels = built.rels;
+    }
+
+    /* 工站页右侧的工站环境小图：组件按用户摆的顺序写进 spTree 末尾（= 压在文字形状之上，
+        与源报告「相机群组在最后」一致）。图片组件走 useMedia（与影像页/需求页同一套去重）。 */
+    if (page.shell === layout.station && page.diagram) {
+      const built = attachStationDiagram({
+        slideXml: xml,
+        diagram: page.diagram,
+        marks: page.diagramMarks ?? { mark228: "", mark100: "", mark80: "", mark30_100: "" },
         rels,
         registry,
         warnings,
@@ -383,6 +408,52 @@ function attachRequirementImage({
   const box = aspectFit(area, (image.pxW || 1) / (image.pxH || 1));
   const shape = picXml({ id, rId: used.rId, box, name: `图片 ${id}`, descr: image.name || "需求表" });
   return { xml: insertShapes(slideXml, [shape]), rels: used.rels };
+}
+
+/**
+ * 工站页的环境小图：组件数组 → shape XML + 本页 rels。
+ *
+ * 与 attachImages 的分工：那边管「影像页的图 + 红圈」（有自动摆放、有归一化圈），
+ * 这边只管「把用户摆好的组件逐个写出来」—— 位置全是用户钉死的 pt，不做任何自动计算。
+ * 图片组件与影像页共用 useMedia（同一张图跨工站复用只写一份 media）。
+ */
+function attachStationDiagram({
+  slideXml,
+  diagram,
+  marks,
+  rels,
+  registry,
+  warnings,
+  label,
+}: {
+  slideXml: string;
+  diagram: StationDiagram;
+  marks: Record<DimMarkKey, string | number>;
+  rels: string | null;
+  registry: MediaRegistry;
+  warnings: string[];
+  label: string;
+}): { xml: string; rels: string } {
+  let id = maxShapeId(slideXml);
+  let nextRels = rels;
+  const shapes: string[] = [];
+
+  for (const node of diagram.nodes) {
+    let imageRId: string | undefined;
+    if (node.kind === "image" && node.image?.dataUrl) {
+      const used = useMedia(registry, node.image.dataUrl, nextRels, warnings, label, 0);
+      nextRels = used.rels;
+      imageRId = used.rId;
+    }
+    // 只在真的发出 shape 时才耗掉一个 id（退化组件不该在页里留窟窿）
+    const shape = stationNodeXml(node, id + 1, { marks, imageRId });
+    if (shape) {
+      id += 1;
+      shapes.push(shape);
+    }
+  }
+
+  return { xml: insertShapes(slideXml, shapes), rels: nextRels ?? "" };
 }
 
 /* ------------------------------------------------------------------ *

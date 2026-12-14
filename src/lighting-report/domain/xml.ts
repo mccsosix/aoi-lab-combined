@@ -126,10 +126,22 @@ export const DEFAULT_RULES: HighlightRule[] = [
  *     slide11 把「需要改善乘坐」涂成红加粗。自由文本没法靠规则猜，于是约定
  *     `**…**` = 红加粗（与 (新增) 同语义）；**标记本身不会印到 PPT 上**（`trim: 2`）。
  */
+/** 自由强调：`**…**` = 红加粗，标记本身不印进 PPT（trim=2） */
+export const MARKDOWN_EMPHASIS: HighlightRule = {
+  pattern: /\*\*[^*\n]+\*\*/g,
+  props: { color: "FF0000", bold: true },
+  trim: 2,
+};
+
 export const TOKEN_RULES: Record<string, HighlightRule[]> = {
   "st.header": [{ pattern: /（[^）]+）/g, props: { color: "FF0000" } }],
   "img.caption": [{ pattern: /-特殊$/, props: { color: "FF0000", bold: true } }],
-  "img.desc": [{ pattern: /\*\*[^*\n]+\*\*/g, props: { color: "FF0000", bold: true }, trim: 2 }],
+  "img.desc": [MARKDOWN_EMPHASIS],
+  // 【4.結論】四块：与影像页说明同一条自由强调口径（用户 2026-10-22 要能标红字）
+  "concl.cost": [MARKDOWN_EMPHASIS],
+  "concl.change": [MARKDOWN_EMPHASIS],
+  "concl.verify": [MARKDOWN_EMPHASIS],
+  "concl.direction": [MARKDOWN_EMPHASIS],
 };
 
 export type FillOptions = {

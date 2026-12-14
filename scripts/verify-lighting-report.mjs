@@ -27,13 +27,16 @@ import { generateReport } from '../src/lighting-report/domain/generate.ts';
 import {
   buildSpecLines,
   buildRequireLines,
+  emptyConclusion,
   emptyImageGroup,
   emptyImagePage,
   emptyRequirement,
+  emptyStationNode,
   findCamera,
   findLens,
   imageTokens,
   parseDeviceSelection,
+  seedStationDiagram,
 } from '../src/lighting-report/domain/spec.ts';
 import { estimateTitleBarWidthPt, findShapeIdByToken, textWidthPt } from '../src/lighting-report/domain/layout.ts';
 import { planPages, pageStats } from '../src/lighting-report/domain/plan.ts';
@@ -78,8 +81,11 @@ const devices = {
   lenses: JSON.parse(readFileSync(resolve(PROJECT, 'src/fov/data/lenses.json'), 'utf8')),
 };
 
-/** 相对 rels 的 Target 解析成包内绝对路径 */
-function resolveTarget(relsName, target) {
+/** 按 <a:p> 取段文字（同段多 run 拼接）——「4.結論」这类标题在源模板里是多 run 的 */
+const parasOfXml = (xml) => [...xml.matchAll(/<a:p>[\s\S]*?<\/a:p>/g)].map((m) =>
+  [...m[0].matchAll(/<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>/g)].map((z) => z[1]).join(''));
+
+/** 相对 rels 的 Target 解析成包内绝对路径 */function resolveTarget(relsName, target) {
   if (/^(https?:|file:|mailto:|#)/i.test(target)) return null;
   const base = posix.dirname(posix.dirname(relsName.replace(/\\/g, '/')));
   return posix.normalize(posix.join(base, target.replace(/^\//, '')));
@@ -219,6 +225,39 @@ section('A. 模板完整性（归一化成 6 个壳 + part 注销闭合）');
   const plainXml = perPart.get(TEMPLATE_LAYOUT.imagePlain) ?? '';
   const specialXml = perPart.get(TEMPLATE_LAYOUT.imageSpecial) ?? '';
 
+  /* ---- 工站壳：固定光路图已删（组件式自搭），只剩三块文字 ---- */
+  {
+    const xml = perPart.get(TEMPLATE_LAYOUT.station) ?? '';
+    const pics = (xml.match(/<p:pic>/g) ?? []).length;
+    const conns = (xml.match(/<p:cxnSp>/g) ?? []).length;
+    const grps = (xml.match(/<p:grpSp>/g) ?? []).length;
+    const sps = (xml.match(/<p:sp>/g) ?? []).length;
+    ok('工站壳清空了源报告的固定光路图（pic/cxnSp/grpSp 全 0 —— 2026-10-22 起改为组件式自搭）',
+      pics === 0 && conns === 0 && grps === 0, `pic=${pics} cxnSp=${conns} grpSp=${grps}`);
+    ok('工站壳只剩 3 个文字 shape（标题条 + 硬件规格 + 需求推导）', sps === 3, `${sps} 个`);
+    ok('工站壳的 4 个尺寸标注 token 已删（dim 组件画在画布上，值实时取 marks）',
+      !manifest.placeholders.some((p) => p.part === partNo(TEMPLATE_LAYOUT.station) && p.key.startsWith('st.mark')),
+      manifest.placeholders.filter((p) => p.part === partNo(TEMPLATE_LAYOUT.station)).map((p) => p.key).join(','));
+  }
+
+  /* ---- 结论壳：上一个案子的结论全文已清，文字框改写成 4 个 token ---- */
+  {
+    const xml = perPart.get(TEMPLATE_LAYOUT.conclusion) ?? '';
+    const sps = (xml.match(/<p:sp>/g) ?? []).length;
+    ok('结论壳只剩标题条 + 文字框 2 个 shape（源报告的结论全文已清）', sps === 2, `${sps} 个`);
+    for (const key of ['concl.cost', 'concl.change', 'concl.verify', 'concl.direction']) {
+      const hits = xml.split(`{{${key}}}`).length - 1;
+      ok(`结论壳文字框里有 {{${key}}} 占位符（一块一段）`, hits === 1, `${hits} 次`);
+    }
+    ok('结论壳的 4 个 token 用 concl.* 前缀',
+      manifest.placeholders.filter((p) => p.part === partNo(TEMPLATE_LAYOUT.conclusion)).every((p) => p.key.startsWith('concl.')),
+      manifest.placeholders.filter((p) => p.part === partNo(TEMPLATE_LAYOUT.conclusion)).map((p) => p.key).join(','));
+    // 源模板里「4.結論」本来就是 3 个 run（"4" / "." / "結論"）—— 按段 join 后比，不按单 run
+    const conclFirstPara = parasOfXml(xml).filter((l) => l.trim())[0];
+    ok('结论壳保留了固定的「4.結論」标题条（章节名不是内容，不开 token）',
+      conclFirstPara === '4.結論', JSON.stringify(conclFirstPara));
+  }
+
   /* ---- 需求壳必须干净：源报告那 4 张产品照 + 4 个名称标签 + 引线矩形一个都不能留 ---- */
   {
     const xml = perPart.get(TEMPLATE_LAYOUT.requirement) ?? '';
@@ -287,6 +326,18 @@ const GOLDEN_SPEC_S3 = [
  */
 const requirement = { lines: ['密封圈內徑/厚度', '6.7±0.03'], image: null };
 
+/**
+ * 【4.結論】页四块（用户 2026-10-22 落地）。内容是源报告的重排：
+ * 块名由工具给（`conclusionTokens` 加），这里只放人写的那几行。
+ * 门禁里必须填满 —— 样张与产物都不该带 {{concl.*}} 招摇过市。
+ */
+const CONCLUSION = {
+  cost: ['78280 RMB'],
+  change: ['CCD1工站需新增環光，更換彩色相機，更換白色背光，升級AI工控機', '新增背面檢測工站，替換原有CCD2工站檢測產品破損及尺寸'],
+  verify: ['1吋產品:共5種密封圈打光及外觀驗證-OK', '2吋產品:共5種密封圈打光及外觀驗證-OK', '破損:明顯特徵可識別，端面密封圈有大弧度區域存在相機死角'],
+  direction: ['優化玻璃乘坐結構，避免密封圈貼外壁', '增加毛邊，破損樣品數量，驗證AI穩定性'],
+};
+
 const ccd1 = () => ({
   id: 'ccd1',
   header: '2.硬體設定-CCD1',
@@ -335,7 +386,7 @@ const imgGroup = (defect, pages) => ({ ...emptyImageGroup(), defect, pages });
 const SRC_IMG_PLAIN = ['plain', '打光影像-破損', ['QE提供不良樣品*4 ', '紅色標示即為不良位置', '目前破損形態較為明顯可以檢出']];
 const SRC_IMG_SPECIAL = ['special', '打光影像-破損-特殊', ['端面密封圈結構特殊，內壁有兩處弧度区域', '正光下弧度區域發黑，相機無法清楚看清內壁，若有**輕微NG無法看出**']];
 
-const model2 = () => ({ cover: ['液冷入料密封圈新增AI檢測', '評估報告'], requirement, stations: [ccd1(), ccd2()] });
+const model2 = () => ({ cover: ['液冷入料密封圈新增AI檢測', '評估報告'], requirement, conclusion: CONCLUSION, stations: [ccd1(), ccd2()] });
 
 const r2 = await generateReport(tplBuf, model2(), devices);
 {
@@ -705,6 +756,7 @@ section('H. 与源报告同构的 12 页样例（工站→缺陷 两层分组）
   const model = {
     cover: ['液冷入料密封圈新增AI檢測', '評估報告'],
     requirement,
+    conclusion: CONCLUSION,
     stations: [
       { ...ccd1(), imageGroups: [imgGroup('破損', [imgPage(...SRC_IMG_PLAIN), imgPage('plain', '打光影像-破損', []), imgPage('plain', '打光影像-破損', []), imgPage(...SRC_IMG_SPECIAL)])] },
       { ...ccd2(), imageGroups: [imgGroup('毛邊', [imgPage('plain', '打光影像-毛邊', ['QE提供不良樣品*6', '紅色標示即為不良位置', '毛邊形態很多，輕微毛邊不易看出']), imgPage('plain', '打光影像-毛边', []), imgPage('special', '打光影像-毛邊-特殊', ['直通接頭密封圈外徑53.3mm,玻璃乘坐內徑55mm', '若擺放位置不對，外測毛邊易被遮擋無法看出，需要改善乘坐'])])] },
@@ -1042,6 +1094,129 @@ section('K. 【1.檢測需求】页与模板族注册表');
   }
 }
 
+/* ===== L. 工站环境小图（组件式自搭）+ 結論四块（2026-10-22 落地） ===== */
+section('L. 工站小图组件自搭 + 結論四块（P2c / P3b）');
+{
+  const textsOf = (xml) => [...xml.matchAll(/<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>/g)].map((m) => m[1]);
+  const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+  /* ---- L1. 默认播种版式：22 个组件落进工站页，dim 实时取 marks ---- */
+  const rL = await generateReport(tplBuf, model2(), devices);
+  {
+    const zip = await JSZip.loadAsync(rL.bytes);
+    const s3 = await zip.file(TEMPLATE_LAYOUT.station).async('text');
+    const spCount = (s3.match(/<p:sp>/g) ?? []).length;
+    const cxnCount = (s3.match(/<p:cxnSp>/g) ?? []).length;
+    ok('默认版式 22 个组件全部落进工站页（组件 13 sp + 9 cxnSp，壳本身 3 sp）',
+      spCount === 16 && cxnCount === 9, `sp=${spCount} cxnSp=${cxnCount}`);
+    const texts = textsOf(s3);
+    ok('4 个 dim 标注的文字实时取自工站 marks（228 / 100 / 80 / 30-100）',
+      ['228', '100', '80', '30-100'].every((v) => texts.includes(v)),
+      texts.filter((t) => /^(228|100|80|30-100)$/.test(t)).join(','));
+    const conns = [...s3.matchAll(/<p:cxnSp>[\s\S]*?<\/p:cxnSp>/g)].map((m) => m[0]);
+    ok('9 根红色尺寸线都是 1.5pt 实心红（源报告连接符实测 w=19050）',
+      conns.length === 9 && conns.every((c) => /FF0000/.test(c) && /w="19050"/.test(c)));
+    const ids = [...s3.matchAll(/<p:cNvPr[^>]*?\sid="(\d+)"/g)].map((m) => Number(m[1]));
+    ok('画布组件的 shape id 与壳内 id 不撞（同页唯一）', new Set(ids).size === ids.length, ids.join(','));
+    ok('默认版式都在页内（无出界告警）', !rL.warnings.some((w) => w.includes('页面外')), rL.warnings.join(' | '));
+  }
+
+  /* ---- L2. dim 跟着 marks 变：换口径文字立刻变 ---- */
+  {
+    const moved = { ...ccd1(), marks: { mark228: 300, mark100: 120, mark80: 90, mark30_100: '40-120' } };
+    const zip = await JSZip.loadAsync((await generateReport(tplBuf, { ...model2(), stations: [moved] }, devices)).bytes);
+    const texts = textsOf(await zip.file(TEMPLATE_LAYOUT.station).async('text'));
+    ok('改 marks 后 dim 文字跟着变（228→300、30-100→40-120，旧值不残留）',
+      texts.includes('300') && texts.includes('40-120') && !texts.includes('228'),
+      texts.filter((t) => /^(300|120|90|40-120|228)$/.test(t)).join(','));
+  }
+
+  /* ---- L3. 组件盘新增：5 种组件各发一个 shape；退化组件不留窟窿 ---- */
+  {
+    const extra = [
+      emptyStationNode('rect'),
+      emptyStationNode('ellipse'),
+      emptyStationNode('text'),
+      emptyStationNode('dim', 'mark100'),
+      emptyStationNode('line'),
+      { id: 'bad-rect', kind: 'rect', box: undefined }, // 退化组件：没有 box，不该发 shape
+    ];
+    const st = { ...ccd1(), diagram: { nodes: [...seedStationDiagram().nodes, ...extra] } };
+    const zip = await JSZip.loadAsync((await generateReport(tplBuf, { ...model2(), stations: [st] }, devices)).bytes);
+    const s3 = await zip.file(TEMPLATE_LAYOUT.station).async('text');
+    const spCount = (s3.match(/<p:sp>/g) ?? []).length;
+    const cxnCount = (s3.match(/<p:cxnSp>/g) ?? []).length;
+    ok('组件盘 5 种新组件各发一个 shape（rect/ellipse/text/dim → sp，line → cxnSp）',
+      spCount === 20 && cxnCount === 10, `sp=${spCount} cxnSp=${cxnCount}`);
+    const idCount = [...s3.matchAll(/<p:cNvPr[^>]*?\sid="(\d+)"/g)].length;
+    // +1 = <p:spTree> 自身那个 cNvPr（OOXML 固有结构，id=1），不是窟窿也不是组件
+    ok('退化组件（没有 box 的 rect）不发 shape、也不耗 id（shape 数 + spTree 自身 = id 数）',
+      idCount === spCount + cxnCount + 1, `shape=${spCount + cxnCount} id=${idCount}`);
+    ok('新文本组件的默认文字在页上', textsOf(s3).includes('文本'));
+  }
+
+  /* ---- L4. 图片组件：落成 <p:pic> + 本页 rels + 包内 media（与影像页同一套 useMedia） ---- */
+  {
+    const imgNode = { ...emptyStationNode('image'), image: { id: 'sd-img', name: '工站图.png', dataUrl: PNG2, pxW: 100, pxH: 100 } };
+    const r = await generateReport(tplBuf, { ...model2(), stations: [{ ...ccd1(), diagram: { nodes: [imgNode] } }] }, devices);
+    const zip = await JSZip.loadAsync(r.bytes);
+    const s3 = await zip.file(TEMPLATE_LAYOUT.station).async('text');
+    ok('图片组件落成 <p:pic>（descr 带原文件名）',
+      (s3.match(/<p:pic>/g) ?? []).length === 1 && s3.includes('工站图.png'),
+      `pic=${(s3.match(/<p:pic>/g) ?? []).length}`);
+    ok('图片组件的字节落成 1 个 media 部件', r.mediaParts.length === 1, r.mediaParts.join(','));
+    const rels = await zip.file('ppt/slides/_rels/slide3.xml.rels').async('text');
+    ok('工站页 rels 里有一条指向存在 media 部件的 image 关系',
+      /Type="[^"]*\/image" Target="\.\.\/media\/[^"]+"/.test(rels) &&
+      r.mediaParts.every((p) => Object.keys(zip.files).includes(p)),
+      rels.match(/Target="[^"]+"/g)?.join(','));
+  }
+
+  /* ---- L5. 負向：結論四块全空 / 只填一块 / 小图真空 / 组件出界都要露出来 ---- */
+  {
+    const r = await generateReport(tplBuf, { ...model2(), conclusion: emptyConclusion() }, devices);
+    ok('結論四块全空 → 告警（不静默出一页只有标题条的白页）',
+      r.warnings.some((w) => w.includes('四块都空着')), r.warnings.join(' | '));
+    const zip = await JSZip.loadAsync(r.bytes);
+    const s12 = await zip.file(TEMPLATE_LAYOUT.conclusion).async('text');
+    ok('四块全空 → 四个 token 展开成 0 段，结论页只剩标题条',
+      parasOfXml(s12).filter((l) => l.trim()).join(' | ') === '4.結論', parasOfXml(s12).join(' | '));
+    ok('四块全空也没有残留占位符', !/\{\{/.test(s12));
+    ok('填了四块（model2）反而不发这条告警', !rL.warnings.some((w) => w.includes('四块都空着')), rL.warnings.join(' | '));
+
+    /* 只填一块 → 只有这一块；块名在 token 里，没写的块连块名都不出现 */
+    const one = { ...model2(), conclusion: { cost: ['78280 RMB'], change: [], verify: [], direction: [] } };
+    const zip2 = await JSZip.loadAsync((await generateReport(tplBuf, one, devices)).bytes);
+    const paras = parasOfXml(await zip2.file(TEMPLATE_LAYOUT.conclusion).async('text')).filter((l) => l.trim());
+    ok('只填費用一块 → 只有「升級費用：」块名 + 内容，其它三块连块名都不出现',
+      paras.join(' | ') === '4.結論 | 升級費用： | 78280 RMB', paras.join(' | '));
+  }
+
+  {
+    const r = await generateReport(tplBuf, { ...model2(), stations: [{ ...ccd1(), diagram: { nodes: [] } }] }, devices);
+    ok('小图显式清空 → 告警（尊重用户清空，但不静默出白）',
+      r.warnings.some((w) => w.includes('工站环境小图是空的')), r.warnings.join(' | '));
+  }
+
+  {
+    const off = { ...emptyStationNode('rect'), box: { xPt: 690, yPt: 300, wPt: 80, hPt: 40 } };
+    const r = await generateReport(tplBuf, { ...model2(), stations: [{ ...ccd1(), diagram: { nodes: [off] } }] }, devices);
+    ok('组件拖出页外 → 告警「导出后会被裁掉」',
+      r.warnings.some((w) => w.includes('小图里有组件在页面外')), r.warnings.join(' | '));
+  }
+
+  /* ---- L6. 填了四块：块名 + 内容按块序落进结论页 ---- */
+  {
+    const zip = await JSZip.loadAsync(rL.bytes);
+    const paras = parasOfXml(await zip.file(TEMPLATE_LAYOUT.conclusion).async('text')).filter((l) => l.trim());
+    ok('結論四块按 費用→變更→驗證→改善 顺序展开，块名由工具给',
+      paras[0] === '4.結論' && paras[1] === '升級費用：' && paras[2] === '78280 RMB' &&
+      paras.includes('工站變更：') && paras.includes('驗證結果：') && paras.includes('改善方向：'),
+      paras.join(' | '));
+    ok('結論页无残留占位符', !/\{\{/.test(await zip.file(TEMPLATE_LAYOUT.conclusion).async('text')));
+  }
+}
+
 /* ================= I. 真 Office 打开（可选） ==================== */
 section('I. Office 能否打开（可选，缺 LibreOffice 则跳过）');
 {
@@ -1067,7 +1242,9 @@ section('I. Office 能否打开（可选，缺 LibreOffice 则跳过）');
     stations: [{ ...ccd1(), imageGroups: groups }],
   });
 
-  if (!soffice) {
+  if (process.env.AOI_SKIP_OFFICE) {
+    console.log('  - 跳过：AOI_SKIP_OFFICE=1（LibreOffice 转换在部分机器上会超时，本地迭代时先关掉）');
+  } else if (!soffice) {
     console.log('  - 跳过：未找到 LibreOffice（源报告 → PDF 转换依赖它）');
   } else {
     const cases = [

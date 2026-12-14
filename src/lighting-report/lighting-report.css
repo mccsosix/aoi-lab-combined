@@ -285,6 +285,29 @@
 .lr-requirement-errs { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.6; color: #ffb4a2; }
 .lr-requirement-note { margin: 14px 0 0; font-size: 12px; line-height: 1.6; color: rgba(255, 249, 232, 0.6); }
 
+/* ── 結論四块（費用 / 變更 / 驗證 / 改善方向） ── */
+.lr-conclusion { display: grid; gap: 14px; }
+
+/* 空态用橙框提醒（与「漏填不静默」同一条纪律），填了之后退回普通提示色 */
+.lr-conclusion-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: rgba(255, 249, 232, 0.62);
+}
+
+.lr-conclusion-note.is-warn {
+  padding: 9px 12px;
+  border: 2px solid var(--orange);
+  background: rgba(255, 157, 46, 0.14);
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.28);
+  color: #ffd9a8;
+  font-weight: 700;
+}
+
+/* 結論页在报告里只有一块正文区：四块各写两三行就够，不用给很高的框 */
+.lr-conclusion textarea { min-height: 68px; }
+
 /* ── 需求推导块（工站卡内） ── */
 .lr-require-block {
   display: grid;

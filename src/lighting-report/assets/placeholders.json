@@ -56,6 +56,28 @@
       "8195"
     ]
   },
+  "stationShell": {
+    "part": 3,
+    "removedShapes": 22,
+    "keepIds": [
+      "10241",
+      "10243",
+      "10244"
+    ]
+  },
+  "conclusionShell": {
+    "part": 12,
+    "keepIds": [
+      "10242",
+      "18"
+    ],
+    "keys": [
+      "concl.cost",
+      "concl.change",
+      "concl.verify",
+      "concl.direction"
+    ]
+  },
   "media": {
     "removed": [
       "ppt/media/image10.png",
@@ -80,10 +102,14 @@
       "ppt/media/image28.png",
       "ppt/media/image3.png",
       "ppt/media/image4.png",
-      "ppt/media/image5.png"
+      "ppt/media/image5.png",
+      "ppt/media/image6.png",
+      "ppt/media/image7.jpeg",
+      "ppt/media/image8.png",
+      "ppt/media/image9.png"
     ],
-    "kept": 5,
-    "orphanImageRels": 9
+    "kept": 1,
+    "orphanImageRels": 13
   },
   "slideOrder": [
     "ppt/slides/slide1.xml",
@@ -150,48 +176,48 @@
       "baseRunProps": "<a:rPr lang=\"en-US\" altLang=\"zh-TW\" sz=\"1600\" dirty=\"0\"><a:latin typeface=\"Times New Roman\" panose=\"02020603050405020304\" pitchFamily=\"18\" charset=\"0\"/><a:ea typeface=\"標楷體\" panose=\"03000509000000000000\" pitchFamily=\"65\" charset=\"-120\"/><a:cs typeface=\"Times New Roman\" panose=\"02020603050405020304\" pitchFamily=\"18\" charset=\"0\"/></a:rPr>"
     },
     {
-      "key": "st.mark228",
-      "part": 3,
-      "shapeId": "10254",
-      "slideIndex": 2,
+      "key": "concl.cost",
+      "part": 12,
+      "shapeId": "18",
+      "slideIndex": 11,
       "paragraphIndex": 0,
       "mode": "lines",
-      "hint": "光路图尺寸标注 1（= 镜头工作距离）",
-      "sample": "228",
-      "baseRunProps": "<a:rPr lang=\"en-US\" altLang=\"zh-TW\" sz=\"1400\" dirty=\"0\"><a:solidFill><a:srgbClr val=\"00B0F0\"/></a:solidFill></a:rPr>"
+      "hint": "結論四块（升級費用 / 工站變更 / 驗證結果 / 改善方向，各一行一段；**…** 标红加粗）",
+      "sample": "升級費用:78280 RMB | CCD1工站需新增環光… | 驗證結果：… | 改善方向：…",
+      "baseRunProps": "<a:rPr lang=\"zh-CN\" altLang=\"en-US\" sz=\"1600\" dirty=\"0\"><a:latin typeface=\"Times New Roman\" panose=\"02020603050405020304\" pitchFamily=\"18\" charset=\"0\"/><a:ea typeface=\"標楷體\" panose=\"03000509000000000000\" pitchFamily=\"65\" charset=\"-120\"/></a:rPr>"
     },
     {
-      "key": "st.mark100",
-      "part": 3,
-      "shapeId": "16",
-      "slideIndex": 2,
-      "paragraphIndex": 0,
+      "key": "concl.change",
+      "part": 12,
+      "shapeId": "18",
+      "slideIndex": 11,
+      "paragraphIndex": 1,
       "mode": "lines",
-      "hint": "光路图尺寸标注 2",
-      "sample": "100",
-      "baseRunProps": "<a:rPr lang=\"en-US\" altLang=\"zh-TW\" sz=\"1400\" dirty=\"0\"><a:solidFill><a:srgbClr val=\"00B0F0\"/></a:solidFill></a:rPr>"
+      "hint": "結論四块（升級費用 / 工站變更 / 驗證結果 / 改善方向，各一行一段；**…** 标红加粗）",
+      "sample": "升級費用:78280 RMB | CCD1工站需新增環光… | 驗證結果：… | 改善方向：…",
+      "baseRunProps": "<a:rPr lang=\"en-US\" altLang=\"zh-CN\" sz=\"1600\" dirty=\"0\"><a:latin typeface=\"Times New Roman\" panose=\"02020603050405020304\" pitchFamily=\"18\" charset=\"0\"/><a:ea typeface=\"標楷體\" panose=\"03000509000000000000\" pitchFamily=\"65\" charset=\"-120\"/></a:rPr>"
     },
     {
-      "key": "st.mark80",
-      "part": 3,
-      "shapeId": "11",
-      "slideIndex": 2,
-      "paragraphIndex": 0,
+      "key": "concl.verify",
+      "part": 12,
+      "shapeId": "18",
+      "slideIndex": 11,
+      "paragraphIndex": 2,
       "mode": "lines",
-      "hint": "光路图尺寸标注 3",
-      "sample": "80",
-      "baseRunProps": "<a:rPr lang=\"en-US\" altLang=\"zh-TW\" sz=\"1400\" dirty=\"0\"><a:solidFill><a:srgbClr val=\"00B0F0\"/></a:solidFill></a:rPr>"
+      "hint": "結論四块（升級費用 / 工站變更 / 驗證結果 / 改善方向，各一行一段；**…** 标红加粗）",
+      "sample": "升級費用:78280 RMB | CCD1工站需新增環光… | 驗證結果：… | 改善方向：…",
+      "baseRunProps": "<a:rPr lang=\"zh-CN\" altLang=\"en-US\" sz=\"1600\" dirty=\"0\" smtClean=\"0\"><a:latin typeface=\"Times New Roman\" panose=\"02020603050405020304\" pitchFamily=\"18\" charset=\"0\"/><a:ea typeface=\"標楷體\" panose=\"03000509000000000000\" pitchFamily=\"65\" charset=\"-120\"/></a:rPr>"
     },
     {
-      "key": "st.mark30_100",
-      "part": 3,
-      "shapeId": "24",
-      "slideIndex": 2,
-      "paragraphIndex": 0,
+      "key": "concl.direction",
+      "part": 12,
+      "shapeId": "18",
+      "slideIndex": 11,
+      "paragraphIndex": 3,
       "mode": "lines",
-      "hint": "光路图尺寸标注 4",
-      "sample": "30-100",
-      "baseRunProps": "<a:rPr lang=\"en-US\" altLang=\"zh-TW\" sz=\"1400\" dirty=\"0\"><a:solidFill><a:srgbClr val=\"00B0F0\"/></a:solidFill></a:rPr>"
+      "hint": "結論四块（升級費用 / 工站變更 / 驗證結果 / 改善方向，各一行一段；**…** 标红加粗）",
+      "sample": "升級費用:78280 RMB | CCD1工站需新增環光… | 驗證結果：… | 改善方向：…",
+      "baseRunProps": "<a:rPr lang=\"zh-CN\" altLang=\"en-US\" sz=\"1600\" dirty=\"0\"><a:latin typeface=\"Times New Roman\" panose=\"02020603050405020304\" pitchFamily=\"18\" charset=\"0\"/><a:ea typeface=\"標楷體\" panose=\"03000509000000000000\" pitchFamily=\"65\" charset=\"-120\"/></a:rPr>"
     },
     {
       "key": "img.header",

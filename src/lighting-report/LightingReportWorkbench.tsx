@@ -31,6 +31,8 @@ import {
   DEFAULT_DOF_DERATE,
   buildRequireLines,
   buildSpecLines,
+  conclusionIsEmpty,
+  emptyConclusion,
   emptyImageGroup,
   emptyImagePage,
   emptyStation,
@@ -39,9 +41,11 @@ import {
   findLens,
   imageCaptionFor,
   parseDeviceSelection,
+  seedStationDiagram,
   trim,
 } from "./domain/spec";
 import type {
+  ConclusionSpec,
   DeviceData,
   ImageGroup,
   ImagePage,
@@ -53,6 +57,7 @@ import type {
 } from "./domain/types";
 import { prepareImageFiles } from "./image-io";
 import ImagePageEditor from "./ImagePageEditor";
+import StationDiagramEditor from "./StationDiagramEditor";
 import templateUrl from "./assets/template.pptx?url";
 import "./lighting-report.css";
 
@@ -88,6 +93,18 @@ const DEFAULT_REQUIREMENT: RequirementSpec = {
 
 const stripFileName = (s: string) => s.replace(/[\\/:*?"<>|]/g, "_").slice(0, 40);
 
+/**
+ * 【4.結論】四块的元数据。块名由工具给（`conclusionTokens` 展开时带冒号），
+ * 内容由人写 —— **判断性内容不代填**，与「占位符绝不代填」同一条纪律，
+ * 所以初值是四块全空（`emptyConclusion`），不是把当前案子预填进去。
+ */
+const CONCLUSION_BLOCKS: Array<{ key: keyof ConclusionSpec; label: string; hint: string }> = [
+  { key: "cost", label: "升級費用", hint: "例：78280 RMB" },
+  { key: "change", label: "工站變更", hint: "例：CCD1工站需新增環光，更換彩色相機，更換白色背光" },
+  { key: "verify", label: "驗證結果", hint: "例：1吋產品:共5種密封圈打光及外觀驗證-OK" },
+  { key: "direction", label: "改善方向", hint: "例：優化玻璃乘坐結構，避免密封圈貼外壁" },
+];
+
 function stamp(): string {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, "0");
@@ -103,6 +120,8 @@ export default function LightingReportWorkbench({ onBack, showBackAction = true 
   const [reportTitle, setReportTitle] = useState("評估報告");
   const [requirement, setRequirement] = useState<RequirementSpec>(DEFAULT_REQUIREMENT);
   const [stations, setStations] = useState<StationSpec[]>(() => [defaultStation(0)]);
+  /** 【4.結論】四块 —— 判断性内容不代填，初值全空；没有結論页的族（四合一）忽略它 */
+  const [conclusion, setConclusion] = useState<ConclusionSpec>(emptyConclusion);
   const [pasteText, setPasteText] = useState("");
 
   const [busy, setBusy] = useState(false);
@@ -151,8 +170,9 @@ export default function LightingReportWorkbench({ onBack, showBackAction = true 
       cover: [projectTitle.trim(), reportTitle.trim() || "評估報告"],
       requirement,
       stations,
+      conclusion,
     }),
-    [templateId, projectTitle, reportTitle, requirement, stations],
+    [templateId, projectTitle, reportTitle, requirement, stations, conclusion],
   );
 
   /** 产物页序（与 generate.ts 同源）：封面 → 需求 → [工站 → 本站影像…] → 結論 */
@@ -398,10 +418,22 @@ export default function LightingReportWorkbench({ onBack, showBackAction = true 
               </button>
             </section>
 
-            {/* 04 生成 */}
+            {/* 04 结论（报告最后一页）—— 没有结论页的族（四合一）整段不显示 */}
+            {family.conventions.hasConclusion && (
+              <section className="lr-section">
+                <SectionHead
+                  index="04"
+                  title="结论"
+                  hint="写在【4.結論】页上 —— 报告最后一页。结构化四块（升級費用 / 工站變更 / 驗證結果 / 改善方向），块名由工具加，内容自己写；四块全空 = 这一页只有标题条（会告警）。"
+                />
+                <ConclusionFields conclusion={conclusion} onChange={setConclusion} />
+              </section>
+            )}
+
+            {/* 05 生成 */}
             <section className="lr-section">
               <SectionHead
-                index="04"
+                index="05"
                 title="预览并生成"
                 hint="确认右侧内容与页序后下载；生成出来的文件可以在 WPS 里继续手改。"
               />
@@ -703,6 +735,51 @@ function RequirementFields({
             ))}
           </ul>
         )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 【4.結論】页的四块内容（費用 / 變更 / 驗證 / 改善方向）。
+ *
+ * 块名由工具给 —— 导出时 `conclusionTokens` 会拼上「升級費用：」这类前缀，
+ * 所以这里只写内容，一行一段；**判断性内容不代填**，初值四块全空（`emptyConclusion`）。
+ * 四块全空不阻塞生成（与 plan.ts 那条告警同一口径，生成后产物里只留标题条），
+ * 但生成前先在这里用黄条提醒一次，免得导出后才发现結論页是白页。
+ */
+function ConclusionFields({
+  conclusion,
+  onChange,
+}: {
+  conclusion: ConclusionSpec;
+  onChange: (next: ConclusionSpec) => void;
+}) {
+  const setBlock = (key: keyof ConclusionSpec, raw: string) => {
+    const next: ConclusionSpec = { ...conclusion };
+    next[key] = raw.split("\n");
+    onChange(next);
+  };
+  const isEmpty = conclusionIsEmpty(conclusion);
+
+  return (
+    <div className="lr-conclusion">
+      <p className={isEmpty ? "lr-conclusion-note is-warn" : "lr-conclusion-note"}>
+        {isEmpty
+          ? "四块都空着 —— 导出后【4.結論】页只剩标题条。至少写一块：判断性内容不代填，得自己写。"
+          : "块名（「升級費用：」这类）由工具加，你只写内容；一行一段，空着的块整块不出现在报告里。"}
+      </p>
+      <div className="lr-grid-2">
+        {CONCLUSION_BLOCKS.map((b) => (
+          <Field key={b.key} label={`${b.label}（一行一段）`}>
+            <textarea
+              rows={2}
+              value={(conclusion[b.key] ?? []).join("\n")}
+              onChange={(e) => setBlock(b.key, e.target.value)}
+              placeholder={b.hint}
+            />
+          </Field>
+        ))}
       </div>
     </div>
   );

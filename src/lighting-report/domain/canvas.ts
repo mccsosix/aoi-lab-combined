@@ -14,7 +14,8 @@
  * 坐标一律用 **pt**（页 720×540pt，4:3）。EMU 只在最后一步乘 12700。
  */
 
-import type { Box, CircleMark, ImagePageKind, ImageSlot } from "./types.ts";
+import type { Box, CircleMark, DimMarkKey, ImagePageKind, ImageSlot, Pt, StationNode } from "./types.ts";
+import { esc } from "./xml.ts";
 
 /* ------------------------------------------------------------------ *
  * 单位与页面几何
@@ -191,20 +192,146 @@ export function picXml(o: { id: number | string; rId: string; box: Box; name?: s
 export const CIRCLE_LINE_PT = 1;
 export const CIRCLE_COLOR = "FF0000";
 
-/** `<p:sp>` 椭圆 —— 红圈。`a:noFill` + 红描边，与源报告同构 */
-export function ellipseXml(o: { id: number | string; box: Box; lineWidthPt?: number; color?: string; name?: string }): string {
+/** `<p:sp>` 椭圆 —— 红圈。`a:noFill` + 红描边，与源报告同构。
+ *  `fill` 非空 = 工站小图的「镜头」组件（填充 + 深色描边）；红圈仍然 noFill。 */
+export function ellipseXml(o: {
+  id: number | string;
+  box: Box;
+  lineWidthPt?: number;
+  color?: string;
+  fill?: string;
+  name?: string;
+}): string {
   const w = ptToEmu(o.lineWidthPt ?? CIRCLE_LINE_PT);
+  const fill = o.fill ? `<a:solidFill><a:srgbClr val="${o.fill}"/></a:solidFill>` : `<a:noFill/>`;
   return (
     `<p:sp><p:nvSpPr>` +
     `<p:cNvPr id="${o.id}" name="${attr(o.name ?? `椭圆 ${o.id}`)}"/>` +
     `<p:cNvSpPr/><p:nvPr/>` +
     `</p:nvSpPr>` +
-    `<p:spPr>${xfrm(o.box)}<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom><a:noFill/>` +
+    `<p:spPr>${xfrm(o.box)}<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>${fill}` +
     `<a:ln w="${w}"><a:solidFill><a:srgbClr val="${o.color ?? CIRCLE_COLOR}"/></a:solidFill></a:ln>` +
     `</p:spPr>` +
     `<p:txBody><a:bodyPr rtlCol="0" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/>` +
     `<a:endParaRPr lang="zh-CN" altLang="en-US"/></a:p></p:txBody>` +
     `</p:sp>`
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * 工站环境小图的组件发射器（P2d）
+ *
+ * 几何与样式逐项对照源报告 slide3 的实测 shape：
+ *   · 矩形   ← 「矩形 1」（玻璃）：solidFill + 同色细描边（源文件 w=9525）
+ *   · 文本框 ← 「文本框 43」（尺寸标注）：txBox=1 + noFill + 居中 + 蓝色字
+ *   · 连接符 ← 「直接连接符 43」（尺寸线）：p:cxnSp + prstGeom line + w=19050 红线
+ * 只认「一个矩形 / 一条两端点的线」，不掺影像页概念 —— 与 canvas.ts 的定位一致。
+ * ------------------------------------------------------------------ */
+
+/** 工站小图默认描边宽 0.75pt（源报告矩形实测 w=9525） */
+export const STATION_RECT_LINE_PT = 0.75;
+/** 工站小图默认尺寸线宽 1.5pt（源报告连接符实测 w=19050） */
+export const STATION_LINE_PT = 1.5;
+
+const hex = (v: string | undefined, fallback: string): string =>
+  v && /^[0-9A-Fa-f]{6}$/.test(v) ? v.toUpperCase() : fallback;
+
+/** `<p:sp>` 矩形 —— 工站小图的「构件 / 产品 / 玻璃 / 光源」组件，可带一行居中文字 */
+export function rectXml(o: {
+  id: number | string;
+  box: Box;
+  fill?: string;
+  lineColor?: string;
+  lineWidthPt?: number;
+  text?: string;
+  textColor?: string;
+  fontSizePt?: number;
+  name?: string;
+}): string {
+  const w = ptToEmu(o.lineWidthPt ?? STATION_RECT_LINE_PT);
+  const run = o.text
+    ? `<a:r><a:rPr lang="zh-TW" altLang="en-US" sz="${Math.round((o.fontSizePt ?? 12) * 100)}" dirty="0">` +
+      `<a:solidFill><a:srgbClr val="${hex(o.textColor, "000000")}"/></a:solidFill></a:rPr>` +
+      `<a:t xml:space="preserve">${esc(o.text)}</a:t></a:r>`
+    : "";
+  return (
+    `<p:sp><p:nvSpPr>` +
+    `<p:cNvPr id="${o.id}" name="${attr(o.name ?? `矩形 ${o.id}`)}"/>` +
+    `<p:cNvSpPr/><p:nvPr/>` +
+    `</p:nvSpPr>` +
+    `<p:spPr>${xfrm(o.box)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>` +
+    `<a:solidFill><a:srgbClr val="${hex(o.fill, "D9D9D9")}"/></a:solidFill>` +
+    `<a:ln w="${w}" cap="flat" cmpd="sng" algn="ctr">` +
+    `<a:solidFill><a:srgbClr val="${hex(o.lineColor, "7F7F7F")}"/></a:solidFill>` +
+    `<a:prstDash val="solid"/><a:round/>` +
+    `<a:headEnd type="none" w="med" len="med"/><a:tailEnd type="none" w="med" len="med"/></a:ln>` +
+    `</p:spPr>` +
+    `<p:txBody><a:bodyPr rtlCol="0" anchor="ctr"/><a:lstStyle/>` +
+    `<a:p><a:pPr algn="ctr"/>${run}<a:endParaRPr lang="zh-CN" altLang="en-US"/></a:p></p:txBody>` +
+    `</p:sp>`
+  );
+}
+
+/** `<p:sp>` 文本框 —— 工站小图的「标签 / 尺寸标注」组件。透明底、居中、可选颜色与字号 */
+export function textBoxXml(o: {
+  id: number | string;
+  box: Box;
+  text: string;
+  color?: string;
+  fontSizePt?: number;
+  name?: string;
+}): string {
+  const sz = Math.round((o.fontSizePt ?? 14) * 100);
+  const color = hex(o.color, "000000");
+  return (
+    `<p:sp><p:nvSpPr>` +
+    `<p:cNvPr id="${o.id}" name="${attr(o.name ?? `文本框 ${o.id}`)}"/>` +
+    `<p:cNvSpPr txBox="1"><a:spLocks noChangeArrowheads="1"/></p:cNvSpPr><p:nvPr/>` +
+    `</p:nvSpPr>` +
+    `<p:spPr>${xfrm(o.box)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/>` +
+    `<a:ln><a:noFill/></a:ln></p:spPr>` +
+    `<p:txBody><a:bodyPr wrap="square" rtlCol="0" anchor="ctr" anchorCtr="1"/><a:lstStyle/>` +
+    `<a:p><a:pPr algn="ctr"/>` +
+    `<a:r><a:rPr lang="zh-TW" altLang="en-US" sz="${sz}" dirty="0">` +
+    `<a:solidFill><a:srgbClr val="${color}"/></a:solidFill></a:rPr>` +
+    `<a:t xml:space="preserve">${esc(o.text)}</a:t></a:r>` +
+    `<a:endParaRPr lang="zh-TW" altLang="en-US" sz="${sz}" dirty="0">` +
+    `<a:solidFill><a:srgbClr val="${color}"/></a:solidFill></a:endParaRPr>` +
+    `</a:p></p:txBody>` +
+    `</p:sp>`
+  );
+}
+
+/**
+ * `<p:cxnSp>` 直线 —— 工站小图的「光路 / 尺寸线 / 箭头」组件。
+ * 两端点 → 包围盒 + flipH/flipV（OOXML 的 prstGeom line 默认从左上画到右下，
+ * 反方向靠翻转表达，源报告的 9 根尺寸线就是这个结构）。
+ */
+export function lineXml(o: {
+  id: number | string;
+  a: Pt;
+  b: Pt;
+  color?: string;
+  widthPt?: number;
+  arrow?: boolean;
+  name?: string;
+}): string {
+  const w = ptToEmu(o.widthPt ?? STATION_LINE_PT);
+  const flipH = o.b.x < o.a.x ? ' flipH="1"' : "";
+  const flipV = o.b.y < o.a.y ? ' flipV="1"' : "";
+  const tail = o.arrow ? "triangle" : "none";
+  return (
+    `<p:cxnSp><p:nvCxnSpPr>` +
+    `<p:cNvPr id="${o.id}" name="${attr(o.name ?? `直接连接符 ${o.id}`)}"/>` +
+    `<p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>` +
+    `<p:spPr bwMode="auto"><a:xfrm${flipH}${flipV}>` +
+    `<a:off x="${n0(ptToEmu(Math.min(o.a.x, o.b.x)))}" y="${n0(ptToEmu(Math.min(o.a.y, o.b.y)))}"/>` +
+    `<a:ext cx="${n0(ptToEmu(Math.abs(o.b.x - o.a.x)))}" cy="${n0(ptToEmu(Math.abs(o.b.y - o.a.y)))}"/></a:xfrm>` +
+    `<a:prstGeom prst="line"><a:avLst/></a:prstGeom>` +
+    `<a:ln w="${w}"><a:solidFill><a:srgbClr val="${hex(o.color, "FF0000")}"/></a:solidFill>` +
+    `<a:prstDash val="solid"/>` +
+    `<a:headEnd type="none" w="med" len="med"/><a:tailEnd type="${tail}" w="med" len="med"/></a:ln>` +
+    `</p:spPr></p:cxnSp>`
   );
 }
 
@@ -234,6 +361,77 @@ export function maxShapeId(slideXml: string): number {
   let max = 0;
   for (const m of slideXml.matchAll(/<p:cNvPr[^>]*?\sid="(\d+)"/g)) max = Math.max(max, Number(m[1]));
   return max;
+}
+
+/**
+ * 工站小图组件 → shape XML。**零 I/O**：图片的 rId 由调用方（generate.ts 的 useMedia）
+ * 先挂好关系再传进来，domain 只认「一个矩形 + 一条两端点的线」。
+ *
+ * `id` 是 XML 里的 cNvPr id（同页唯一，由 maxShapeId 接着发）—— 组件的 `node.id`
+ * 只是 UI 的 React key，不进产物。
+ */
+export function stationNodeXml(
+  node: StationNode,
+  id: number,
+  opts: { marks: Record<DimMarkKey, string | number>; imageRId?: string },
+): string | null {
+  switch (node.kind) {
+    case "rect":
+      return node.box
+        ? rectXml({
+            id,
+            box: node.box,
+            fill: node.fill,
+            lineColor: node.lineColor,
+            text: node.text,
+            textColor: node.color,
+            fontSizePt: node.fontSizePt,
+          })
+        : null;
+    case "ellipse":
+      return node.box
+        ? ellipseXml({ id, box: node.box, fill: node.fill, color: node.lineColor, name: `椭圆 ${id}` })
+        : null;
+    case "text":
+      return node.box
+        ? textBoxXml({ id, box: node.box, text: node.text ?? "", color: node.color, fontSizePt: node.fontSizePt })
+        : null;
+    case "dim": {
+      if (!node.box || !node.mark) return null;
+      const value = opts.marks[node.mark];
+      return textBoxXml({
+        id,
+        box: node.box,
+        text: value === undefined || value === null ? "" : String(value),
+        color: node.color,
+        fontSizePt: node.fontSizePt,
+        name: `尺寸标注 ${id}`,
+      });
+    }
+    case "line":
+      return node.a && node.b ? lineXml({ id, a: node.a, b: node.b, color: node.lineColor, arrow: node.arrow }) : null;
+    case "image":
+      return node.box && opts.imageRId
+        ? picXml({ id, rId: opts.imageRId, box: node.box, name: `图片 ${id}`, descr: node.image?.name })
+        : null;
+    default:
+      return null;
+  }
+}
+
+/** 组件是否有一部分在页面外（导出后会被裁掉）—— 与影像页手拖出界同一条告警口径 */
+export function stationNodeOutsidePage(node: StationNode, wPt = SLIDE_W_PT, hPt = SLIDE_H_PT): boolean {
+  const b =
+    node.kind === "line"
+      ? {
+          xPt: Math.min(node.a?.x ?? 0, node.b?.x ?? 0),
+          yPt: Math.min(node.a?.y ?? 0, node.b?.y ?? 0),
+          wPt: Math.abs((node.b?.x ?? 0) - (node.a?.x ?? 0)),
+          hPt: Math.abs((node.b?.y ?? 0) - (node.a?.y ?? 0)),
+        }
+      : node.box;
+  if (!b) return false;
+  return b.xPt < -0.5 || b.yPt < -0.5 || b.xPt + b.wPt > wPt + 0.5 || b.yPt + b.hPt > hPt + 0.5;
 }
 
 /* ------------------------------------------------------------------ *

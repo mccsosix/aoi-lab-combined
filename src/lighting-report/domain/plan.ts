@@ -19,15 +19,34 @@ import {
   SLIDE_W_PT,
   imageContentBox,
   resolveSlotBoxes,
+  stationNodeOutsidePage,
 } from "./canvas.ts";
-import { imageCaptionLines, imageTokens, reportTokens, requirementTokens, stationTokens } from "./spec.ts";
+import {
+  conclusionIsEmpty,
+  conclusionTokens,
+  imageCaptionLines,
+  imageTokens,
+  reportTokens,
+  requirementTokens,
+  seedStationDiagram,
+  stationTokens,
+} from "./spec.ts";
 import {
   IMAGE_SECTION_PREFIX,
   SEALING_FAMILY,
   type TemplateFamily,
   type TemplateLayout,
 } from "./template-layout.ts";
-import type { Box, DeviceData, ImagePage, ImageSlot, ReportModel, UploadedImage } from "./types.ts";
+import type {
+  Box,
+  DeviceData,
+  DimMarkKey,
+  ImagePage,
+  ImageSlot,
+  ReportModel,
+  StationDiagram,
+  UploadedImage,
+} from "./types.ts";
 import type { TokenValues } from "./xml.ts";
 
 export type PlannedPage = {
@@ -53,6 +72,10 @@ export type PlannedPage = {
   requireImage?: UploadedImage | null;
   /** 需求页才有：图片内容区（来自族的约定，生成期照它适配） */
   requireImageBox?: Box;
+  /** 工站页才有：右侧工站环境小图的组件（缺省 diagram 的工站在生成时播种默认版式） */
+  diagram?: StationDiagram;
+  /** 工站页才有：dim 组件实时取值的 4 个标注口径（来自工站的 marks） */
+  diagramMarks?: Record<DimMarkKey, string | number>;
 };
 
 export function planPages(
@@ -92,12 +115,28 @@ export function planPages(
 
   (model.stations ?? []).forEach((station, k) => {
     const { tokens, spec } = stationTokens(station, devices);
+    /* 工站环境小图：没搭过（diagram 缺省）就播种默认版式 —— 与影像页「默认自动摆放」
+       同一条口径；显式 { nodes: [] } = 用户刻意清空，尊重它（但发告警）。 */
+    const diagram = station.diagram ?? seedStationDiagram();
+    const diagramWarnings: string[] = [];
+    if (!diagram.nodes.length) {
+      diagramWarnings.push(`[工站${k + 1}【${station.header || "未填標題"}】] 工站环境小图是空的 —— 右侧只会留白；点「恢复默认版式」或自己搭几个组件`);
+    } else {
+      for (const n of diagram.nodes) {
+        if (stationNodeOutsidePage(n)) {
+          diagramWarnings.push(`[工站${k + 1}【${station.header || "未填標題"}】] 小图里有组件在页面外，导出后会被裁掉`);
+          break;
+        }
+      }
+    }
     pages.push({
       shell: layout.station,
       tokens,
       label: `工站${k + 1}【${station.header || "未填標題"}】`,
       stationIndex: k,
-      warnings: spec.warnings,
+      warnings: [...spec.warnings, ...diagramWarnings],
+      diagram,
+      diagramMarks: station.marks ?? { mark228: "", mark100: "", mark80: "", mark30_100: "" },
     });
 
     for (const group of station.imageGroups ?? []) {
@@ -125,8 +164,18 @@ export function planPages(
   });
 
   /* 結論页按族决定 —— 实测四合一那份**根本没有結論页**（12 页全是
-     封面 + 需求 + 4 个工站 + 6 页影像），硬加一页是凭空造内容。 */
-  if (conv.hasConclusion) pages.push(fixed(layout.conclusion, "4.結論"));
+     封面 + 需求 + 4 个工站 + 6 页影像），硬加一页是凭空造内容。
+     四块内容全空 = 只有标题条的白页 → 告警（与需求页两样都空同一条判据）。 */
+  if (conv.hasConclusion) {
+    const conclWarnings = conclusionIsEmpty(model.conclusion)
+      ? ["[4.結論] 四块都空着 —— 结论要自己写，至少写一块（費用 / 變更 / 驗證 / 改善方向）"]
+      : [];
+    pages.push({
+      ...fixed(layout.conclusion, "4.結論"),
+      tokens: conclusionTokens(model.conclusion),
+      warnings: conclWarnings,
+    });
+  }
   return pages;
 }
 

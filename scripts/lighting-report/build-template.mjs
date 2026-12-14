@@ -9,8 +9,12 @@
  *        cover / requirement / station / imagePlain / imageSpecial / conclusion
  *      源报告 slide3 与 slide4 结构完全相同（16 shape、id 一一对应、图片 rId 都是 image6~9），
  *      所以只留一页工站壳；7 页影像页里只留「普通壳 + 特殊壳」两份骨架，其余删掉。
- *   ③ 影像壳**清空内容**：删掉所有 `<p:pic>` / `椭圆` / `<p:cxnSp>`，只留标题条 + 名称/说明框（+ 特殊壳的 ↓）。
- *      不清空的话，生成出来的「空白影像页」会带着本案例的缺陷照片，看起来像已经填好的图 —— 会误导人。
+ *   ③ 各壳**清空上一个案子的内容**：
+ *      影像壳 —— 删掉所有 `<p:pic>` / `椭圆` / `<p:cxnSp>`，只留标题条 + 名称/说明框（+ 特殊壳的 ↓）；
+ *      需求壳 —— 只留标题条 + 文字框（2026-09-30）；
+ *      工站壳 —— 只留标题条 + 需求推导 + 硬件规格，右侧固定光路图整块删掉（2026-10-22 改组件自搭）；
+ *      结论壳 —— 文字框改写为 4 个 token（升級費用 / 工站變更 / 驗證結果 / 改善方向）。
+ *      不清空的话，生成出来的「空白页」会带着本案例的照片与结论，看起来像已经填好的 —— 会误导人。
  *   ④ 媒体回收：只留还有 rels 引用的 `ppt/media/*`，并摘掉指向被删部件的悬空关系。
  *      不做这步模板会一直背着源报告 28 张图的体积（5.2 MB），而壳里已经一张图都不需要。
  *
@@ -37,6 +41,7 @@ import {
   DROPPED_SOURCE_SLIDES,
   IMAGE_SHELL_KEEP_IDS,
   REQUIRE_SHELL_KEEP_IDS,
+  STATION_SHELL_KEEP_IDS,
   TEMPLATE_LAYOUT,
   TEMPLATE_SHELLS,
 } from '../../src/lighting-report/domain/template-layout.ts';
@@ -52,6 +57,7 @@ const partNo = (p) => Number(/slide(\d+)\.xml$/.exec(p)[1]);
 const COVER = partNo(TEMPLATE_LAYOUT.cover);
 const REQUIRE = partNo(TEMPLATE_LAYOUT.requirement);
 const STATION = partNo(TEMPLATE_LAYOUT.station);
+const CONCLUSION = partNo(TEMPLATE_LAYOUT.conclusion);
 const IMG_PLAIN = partNo(TEMPLATE_LAYOUT.imagePlain);
 const IMG_SPECIAL = partNo(TEMPLATE_LAYOUT.imageSpecial);
 
@@ -74,10 +80,12 @@ const TARGETS = [
   { part: STATION, id: '10241', keys: ['st.header'], sample: '2.硬體設定-CCD1', hint: '章节标题条' },
   { part: STATION, id: '10244', keys: ['st.require'], sample: '最大值徑53.3mm，最大厚度6.7mm | 最小公差±0.08mm，公差帶=0.16 | 理想系統解析度=1/8~1/10 → 0.016~0.02mm | 選用25M Camera彩色相機 + 0.208x 遠心鏡頭可符合產品需求', hint: '需求推导（4 行，可由产品尺寸算）' },
   { part: STATION, id: '10243', keys: ['st.spec'], sample: 'CCD / Sensor Size / Lens / FOV / DOF / Resolution / Lens Resolution / 光源1 / 光源2 / 檢測項目（共 10 行）', hint: '硬件规格（10 行，前 7 行可由设备库算）' },
-  { part: STATION, id: '10254', keys: ['st.mark228'], sample: '228', hint: '光路图尺寸标注 1（= 镜头工作距离）' },
-  { part: STATION, id: '16', keys: ['st.mark100'], sample: '100', hint: '光路图尺寸标注 2' },
-  { part: STATION, id: '11', keys: ['st.mark80'], sample: '80', hint: '光路图尺寸标注 3' },
-  { part: STATION, id: '24', keys: ['st.mark30_100'], sample: '30-100', hint: '光路图尺寸标注 4' },
+  // ⚠️ 工站页原有的 4 个尺寸标注（10254/16/11/24，st.mark*）已删除 —— 光路图改成
+  //    组件式自搭后，它们是画布上的 dim 组件（值实时取自工站 marks，见 canvas.ts）。
+
+  // 结论壳：标题条（10242，固定「4.結論」）保留；文字框（18）改写成结构化四块。
+  // 原型段取「第一个带 run 的段」（源文件第 1 段是空段，没有 run 可继承）。
+  { part: CONCLUSION, id: '18', keys: ['concl.cost', 'concl.change', 'concl.verify', 'concl.direction'], sample: '升級費用:78280 RMB | CCD1工站需新增環光… | 驗證結果：… | 改善方向：…', hint: '結論四块（升級費用 / 工站變更 / 驗證結果 / 改善方向，各一行一段；**…** 标红加粗）' },
 
   // 影像壳（普通）：标题条 + 名称/说明框（源报告 slide5 是 4 图页，图与红圈在本步骤被清掉）
   { part: IMG_PLAIN, id: '4', keys: ['img.header'], sample: '3.打光影像-破損', hint: '影像页标题条 = `3.打光影像-{缺陷}`（特殊页也用基础缺陷名）' },
@@ -120,6 +128,9 @@ function findSp(xml, id) {
  * `keys` 有 N 个就写 N 段：第 i 段继承原块**第 i 段**的 pPr 与 rPr
  * （不够就沿用最后一段的）—— 影像壳的「名称行 + 说明行」靠这个保住两种不同的段落样式
  * （名称行 Wingdings 箭头 bullet、说明行 Arial • bullet + marL 缩进）。
+ *
+ * 原型段基线取「第一个带 run 的段」：结论壳的第 1 段是空段（没有 run，继承不到样式），
+ * 直接从它身上取 rPr 会抛错。
  */
 function rewriteShapeTxBody(spXml, keys) {
   const bodyMatch = /<p:txBody>[\s\S]*?<\/p:txBody>/.exec(spXml);
@@ -131,7 +142,8 @@ function rewriteShapeTxBody(spXml, keys) {
   const paras = [...old.matchAll(/<a:p>[\s\S]*?<\/a:p>/g)].map((m) => m[0]);
   if (!paras.length) throw new Error('找不到段落');
 
-  const protoOf = (i) => paras[Math.min(i, paras.length - 1)];
+  const protoBase = Math.max(0, paras.findIndex((p) => /<a:r>[\s\S]*?<\/a:r>/.test(p)));
+  const protoOf = (i) => paras[Math.min(protoBase + i, paras.length - 1)];
   const runProps = [];
 
   const body = keys
@@ -185,9 +197,12 @@ async function stripNotes(zip) {
   return removed;
 }
 
-/* ------------------ 影像壳清空：只留骨架 shape ------------------ */
-function blankImageShell(xml, keepIds) {
-  let out = xml.replace(/<p:pic>[\s\S]*?<\/p:pic>/g, '');
+/* ------------------ 壳清空：只留 keepIds 里的 shape ------------------ */
+/* 群组整体删（先删群组再删散件，否则群组里的 pic/sp 会被散件规则再匹配一次）；
+   工站壳的相机+镜头就是一个旋转群组，需求壳里也留着一个被掏空的群组壳。 */
+function blankShell(xml, keepIds) {
+  let out = xml.replace(/<p:grpSp>[\s\S]*?<\/p:grpSp>/g, '');
+  out = out.replace(/<p:pic>[\s\S]*?<\/p:pic>/g, '');
   out = out.replace(/<p:cxnSp>[\s\S]*?<\/p:cxnSp>/g, '');
   out = out.replace(/<p:sp>[\s\S]*?<\/p:sp>/g, (block) => {
     const id = /<p:cNvPr[^>]*\sid="(\d+)"/.exec(block)?.[1];
@@ -292,7 +307,7 @@ const blanked = [];
 for (const [part, kind] of [[IMG_PLAIN, 'plain'], [IMG_SPECIAL, 'special']]) {
   const name = slidePartName(part);
   const before = await zip.file(name).async('text');
-  const after = blankImageShell(before, IMAGE_SHELL_KEEP_IDS[kind]);
+  const after = blankShell(before, IMAGE_SHELL_KEEP_IDS[kind]);
   const goneShapes = (before.match(/<p:(pic|sp|cxnSp)>/g) ?? []).length - (after.match(/<p:(pic|sp|cxnSp)>/g) ?? []).length;
   zip.file(name, after);
   blanked.push({ part, kind, removedShapes: goneShapes });
@@ -303,13 +318,29 @@ for (const [part, kind] of [[IMG_PLAIN, 'plain'], [IMG_SPECIAL, 'special']]) {
    用户 2026-09-30 定「需求页要能填」—— 所以只留标题条与文字框，其余全清。
    不清的话，生成出来的每一份报告都会带着这个案子的密封圈照片。 */
 const requireBefore = await zip.file(slidePartName(REQUIRE)).async('text');
-const requireAfter = blankImageShell(requireBefore, REQUIRE_SHELL_KEEP_IDS);
+const requireAfter = blankShell(requireBefore, REQUIRE_SHELL_KEEP_IDS);
 const requireShell = {
   part: REQUIRE,
   removedShapes: (requireBefore.match(/<p:(pic|sp|cxnSp)>/g) ?? []).length - (requireAfter.match(/<p:(pic|sp|cxnSp)>/g) ?? []).length,
   keepIds: REQUIRE_SHELL_KEEP_IDS,
 };
 zip.file(slidePartName(REQUIRE), requireAfter);
+
+/* ---- ②c 工站壳清空：右侧那张固定光路图 ---- */
+/* 用户 2026-10-22 定：工站环境小图 = 组件式自搭。源报告的光路图（4 张设备位图 + 2 个光源标签 +
+   玻璃/产品矩形 + 9 根红色尺寸线 + 旋转群组 + 4 个尺寸标注框）是**上一个案子的图**，
+   原样带进每一份产物会误导人 → 只留三块文字（标题条 / 需求推导 / 硬件规格）。
+   尺寸标注移入画布组件（dim 节点），值仍取自工站 marks，其中 228 = 镜头工作距离。 */
+const stationBefore = await zip.file(slidePartName(STATION)).async('text');
+const stationAfter = blankShell(stationBefore, STATION_SHELL_KEEP_IDS);
+const stationShell = {
+  part: STATION,
+  removedShapes: (stationBefore.match(/<p:(pic|sp|cxnSp)>/g) ?? []).length - (stationAfter.match(/<p:(pic|sp|cxnSp)>/g) ?? []).length,
+  keepIds: STATION_SHELL_KEEP_IDS,
+};
+zip.file(slidePartName(STATION), stationAfter);
+
+/* ---- ②d 结论壳：文字框已在 ① 里改写成 4 个 token，这里只确认标题条留着 ---- */
 
 /* ---- ③ 删备注 ---- */
 const notesRemoved = await stripNotes(zip);
@@ -395,6 +426,14 @@ writeFileSync(
       imageShells: blanked,
       /** 需求壳：清空了哪些东西（上一个案子的产品照 + 标签） */
       requireShell,
+      /** 工站壳：清空了哪些东西（固定光路图 → 组件自搭；2026-10-22） */
+      stationShell,
+      /** 结论壳：文字框已改写成 4 个 token（上一个案子的结论全文被替换） */
+      conclusionShell: {
+        part: CONCLUSION,
+        keepIds: ['10242', '18'],
+        keys: ['concl.cost', 'concl.change', 'concl.verify', 'concl.direction'],
+      },
       media: { removed: media.dead.sort(), kept: media.kept, orphanImageRels: orphanRels.length },
       /** 模板最终页序（part 名），门禁据此断言壳顺序 */
       slideOrder,
@@ -414,6 +453,8 @@ console.log(`删掉备注页    ${notesRemoved.length} 个`);
 console.log(`归一化        删掉 ${dropped.length + extra.length} 页（${dropped.join(', ')}）→ 模板 ${slideIndexes.length - dropped.length - extra.length} 页`);
 console.log(`影像壳清空    ${blanked.map((b) => `slide${b.part}(-${b.removedShapes} shape)`).join(', ')}`);
 console.log(`需求壳清空    slide${requireShell.part}(-${requireShell.removedShapes} shape，留 ${REQUIRE_SHELL_KEEP_IDS.join('+')})`);
+console.log(`工站壳清空    slide${stationShell.part}(-${stationShell.removedShapes} shape，留 ${STATION_SHELL_KEEP_IDS.join('+')}) —— 固定光路图删除，改为组件自搭`);
+console.log(`结论壳        slide${CONCLUSION} 文字框改写为 4 个 token（${['concl.cost', 'concl.change', 'concl.verify', 'concl.direction'].join(' / ')}）`);
 console.log(`媒体回收      删 ${media.dead.length} 张，留 ${media.kept} 张；摘掉用不到的图片关系 ${orphanRels.length} 条`);
 console.log(`工站壳        ${TEMPLATE_LAYOUT.station}　sldIdLst 下标 ${stationRid ? sldIdOrder.indexOf(stationRid) : -1}`);
 console.log(`模板页序      ${slideOrder.join(' , ')}`);
