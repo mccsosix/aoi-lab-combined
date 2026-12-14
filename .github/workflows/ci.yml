@@ -1,6 +1,9 @@
-# 每次 push / PR 自动跑：类型检查 + 生产构建 + 离线单文件构建 + 源码级自检。
+# 流水线说明：
+#   1) build-and-verify：push / PR / 手动触发都跑（类型检查、dist、离线单文件、源码自检）。
+#   2) deploy：只在 push 到 main 且 build-and-verify 成功后，把 dist/ 发布到 gh-pages。
+#      Pages 源仍是 gh-pages（根目录 + .nojekyll），不需要改仓库设置；
+#      PR 永不发布；gh-pages 只追加新提交，不 force push、不做 orphan 分支。
 # 真浏览器类自检（smoke / *-e2e / case-query-po）在 CI 里找不到 Windows 浏览器路径会自动 SKIP，不阻塞。
-# 部署 GitHub Pages 仍按原来的手动流程；确认 CI 稳定后可再加一个 deploy job。
 name: CI
 
 on:
@@ -13,6 +16,8 @@ jobs:
   build-and-verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
@@ -33,9 +38,52 @@ jobs:
       - name: Source-level verify
         run: npm run verify
 
+      - name: Upload dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          retention-days: 1
+
       - name: Upload offline build
         uses: actions/upload-artifact@v4
         with:
           name: aoi-lab-offline
           path: offline/index.html
           retention-days: 14
+
+  deploy:
+    needs: build-and-verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download dist
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+      # gh-pages 根目录原有的 .nojekyll 必须保留，否则 Pages 会尝试跑 Jekyll。
+      - name: Add .nojekyll
+        run: touch dist/.nojekyll
+
+      - name: Publish to gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./dist
+          publish_branch: gh-pages
+          keep_files: false
+          force_orphan: false
+          user_name: "github-actions[bot]"
+          user_email: "41898282+github-actions[bot]@users.noreply.github.com"
+          commit_message: "deploy: ${{ github.sha }}"

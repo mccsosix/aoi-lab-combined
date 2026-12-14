@@ -32,8 +32,9 @@
 | O4 | `vite.offline.config.ts` 纳入 `tsc -b` 类型检查 | 原来这份配置不被检查 | `tsconfig.node.json` |
 | O5 | 删除 6 个文件里的 `"use client"`（Next.js 指令，Vite 下无效且构建时报 warning） | 构建日志干净 | `src/fov/**` |
 | O6 | 新增 `verify:case-query-dates`（行为测试，非字符串断言），并入 `npm run verify` | 守住 F1–F3 | `scripts/verify-case-query-dates.mjs`、`package.json` |
-| O7 | 新增 GitHub Actions：push / PR 自动 `build` + `build:offline` + `verify`，产出离线包 artifact | 不再依赖手动自检；**未改动 gh-pages 部署方式** | `.github/workflows/ci.yml` |
+| O7 | 新增 GitHub Actions：push / PR 自动 `build` + `build:offline` + `verify`，产出离线包 artifact；push 到 `main` 且 CI 通过后**自动发布** `dist/` 到 `gh-pages`（PR 不发布，Pages 源不变） | 不再依赖手动自检与手动发布；**未改动 Pages 源设置** | `.github/workflows/ci.yml` |
 | O8 | `verify-case-query-po` 的在途断言放宽为 `还有N天 \| 今天到期` | 配合 F1 | `scripts/verify-case-query-po.mjs` |
+| O9 | 补全 `package-lock.json` 里 `@esbuild/linux-x64` 与 `lightningcss-linux-x64-gnu` 的可选依赖条目（2026-12-14 修复 CI 在 Ubuntu 上 `Cannot find module '../lightningcss.linux-x64-gnu.node'`） | Linux 上 `npm ci` 能装到原生模块，CI 不再红 | `package-lock.json` |
 
 ## 三、发现但未改动（需要你决定 / 风险较高）
 

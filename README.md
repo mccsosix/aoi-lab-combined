@@ -65,6 +65,18 @@ npm run verify:lighting-report-e2e                           # 真浏览器端�
 > 离线版仍是**单文件、数据全内嵌**，但 `index.html` 里有 Google Fonts 外链。
 > 完全无网时字体会静默回落到系统字体，功能不受影响。
 
+### 发布 GitHub Pages（自动）
+
+推送到 `main` 后，GitHub Actions 会先跑 `build-and-verify`，通过后自动把 `dist/` 发布到 `gh-pages` 分支。Pages 源保持 `gh-pages` 根目录（含 `.nojekyll`），不需要改仓库设置：
+
+```text
+https://mccsosix.github.io/aoi-lab-combined/
+```
+
+- Pull Request 只跑自检，**不会发布**。
+- 部署 job 使用 `pages-deploy` 串行队列，不会取消正在进行的发布。
+- 手动兜底（CI 不可用时）：用临时 worktree 检出 `gh-pages`，把 `npm run build` 生成的 `dist/` 内容替换进去（保留 `.nojekyll`），提交后 `git push origin gh-pages`。2026-12-14 的手动发布即用此法。
+
 ## 功能说明
 
 ### FOV 选型工具
