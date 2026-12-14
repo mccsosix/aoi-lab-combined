@@ -19,6 +19,19 @@ function isTeamMember(name: string): boolean {
 }
 const STATUS_ORDER: CaseStatus[] = ['overdue', 'in_transit', 'pending', 'arrived', 'cancelled'];
 
+// 天数只对「还没到」的物件有意义。已到 / 取消的物件预计交期早过去了，
+// 直接按交期算会得出「已到　已逾期 59 天」这种自相矛盾的显示。
+function daysHint(status: CaseStatus, daysRemaining: number | null): string {
+  if (daysRemaining === null) return '';
+  // 交期按天比较后，今天到期仍是「在途」（过了今天才算逾期），这里补上提示，不让它显示成空白
+  if (status === 'in_transit') return daysRemaining > 0 ? `还有${daysRemaining}天` : '今天到期';
+  if (status === 'overdue') {
+    // 交期当天 0 点 < 当前时刻，会被判成 overdue 但天数为 0。
+    return daysRemaining >= 0 ? '今天到期' : `已逾期${Math.abs(daysRemaining)}天`;
+  }
+  return '';
+}
+
 export default function CaseQueryTool({ onClose, showClose = true }: Props) {
   const [data, setData] = useState<ParsedData | null>(null);
   const [selectedPerson, setSelectedPerson] = useState<string | null>(null);
@@ -321,24 +334,27 @@ export default function CaseQueryTool({ onClose, showClose = true }: Props) {
                         </tr>
                       </thead>
                       <tbody>
-                        {c.items.map((item, i) => (
-                          <tr key={i}>
-                            <td>{String(item.record.data['品名'] ?? '-')}</td>
-                            <td>{String(item.record.data['规格'] ?? '-')}</td>
-                            <td>{String(item.record.data['数量'] ?? '')}{String(item.record.data['单位'] ?? '')}</td>
-                            {showPurchaseOrders && (
-                              <td className="cq-po">{String(item.record.data['采购单号'] ?? '') || '—'}</td>
-                            )}
-                            <td data-status={item.status} className={item.status === 'overdue' ? 'cq-bad' : ''}>
-                              {STATUS_LABELS[item.status]}
-                              {item.daysRemaining !== null && (
-                                <span style={{ marginLeft: 4, fontWeight: 400, fontSize: '.72rem', color: item.status === 'overdue' ? 'var(--orange)' : '#65808d' }}>
-                                  {item.daysRemaining > 0 ? `还有${item.daysRemaining}天` : item.daysRemaining === 0 ? '' : `已逾期${Math.abs(item.daysRemaining)}天`}
-                                </span>
+                        {c.items.map((item, i) => {
+                          const hint = daysHint(item.status, item.daysRemaining);
+                          return (
+                            <tr key={i}>
+                              <td>{String(item.record.data['品名'] ?? '-')}</td>
+                              <td>{String(item.record.data['规格'] ?? '-')}</td>
+                              <td>{String(item.record.data['数量'] ?? '')}{String(item.record.data['单位'] ?? '')}</td>
+                              {showPurchaseOrders && (
+                                <td className="cq-po">{String(item.record.data['采购单号'] ?? '') || '—'}</td>
                               )}
-                            </td>
-                          </tr>
-                        ))}
+                              <td data-status={item.status} className={item.status === 'overdue' ? 'cq-bad' : ''}>
+                                {STATUS_LABELS[item.status]}
+                                {hint && (
+                                  <span style={{ marginLeft: 4, fontWeight: 400, fontSize: '.72rem', color: item.status === 'overdue' ? 'var(--orange)' : '#65808d' }}>
+                                    {hint}
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

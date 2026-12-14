@@ -1,6 +1,9 @@
 import * as XLSX from 'xlsx';
 import type { DataRecord, ParsedData, CaseStatus, ItemStatus, CaseGroup } from '../types';
 import { toSimplified, escapeRegex } from './utils';
+import { extractDate, daysUntil, isOverdue } from './delivery-date';
+
+export { extractDate };
 
 function parseSheet(ws: XLSX.WorkSheet): { headers: string[]; records: DataRecord[] } {
   const range = XLSX.utils.decode_range(ws['!ref'] || 'A1');
@@ -150,44 +153,10 @@ function extractPeople(records: DataRecord[]): string[] {
     .map(([name]) => name);
 }
 
-const HALF_YEAR_MS = 1000 * 60 * 60 * 24 * 183;
-
-/**
- * 「预计交期」列只写了月/日，没有年份。历史实现把年份硬编码成 2026，
- * 于是 2027-01-01 起所有交期都会被判成逾期（`date < today` 恒真）。
- *
- * 这里改为以"今天所在年"为准，并做一次跨年修正：如果按今年算出来的日期
- * 比今天早了半年以上，说明它更可能属于下一年（例如 1 月看到的 12 月交期）。
- */
-function inferYearForMonthDay(month: number, day: number, today: Date): number {
-  const year = today.getFullYear();
-  const candidate = new Date(year, month - 1, day);
-  return today.getTime() - candidate.getTime() > HALF_YEAR_MS ? year + 1 : year;
-}
-
-export function extractDate(text: string, today: Date = new Date()): Date | null {
-  if (!text) return null;
-  const mdChinese = text.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
-  if (mdChinese) {
-    const m = parseInt(mdChinese[1], 10);
-    const d = parseInt(mdChinese[2], 10);
-    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
-      return new Date(inferYearForMonthDay(m, d, today), m - 1, d);
-    }
-  }
-  const mdSlash = text.match(/(\d{1,2})\/(\d{1,2})/);
-  if (mdSlash) {
-    const m = parseInt(mdSlash[1], 10);
-    const d = parseInt(mdSlash[2], 10);
-    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
-      return new Date(inferYearForMonthDay(m, d, today), m - 1, d);
-    }
-  }
-  return null;
-}
-
 function isAccepted(record: DataRecord): boolean {
-  return String(record.data['是否已验收'] ?? '') === 'Y';
+  // 兼容小写 y / 全角Ｙ / 「是」：手工维护的表里这几种写法都出现过，旧实现只认大写 Y
+  const v = String(record.data['是否已验收'] ?? '').trim().toUpperCase();
+  return v === 'Y' || v === 'Ｙ' || v === '是';
 }
 
 function isCancelled(record: DataRecord): boolean {
@@ -198,16 +167,17 @@ function getStatus(record: DataRecord, today: Date): CaseStatus {
   if (isAccepted(record)) return 'arrived';
   if (isCancelled(record)) return 'cancelled';
   const dateText = String(record.data['预计交期'] ?? '');
-  const date = extractDate(dateText);
+  const date = extractDate(dateText, today);
   if (!date) return 'pending';
-  return date < today ? 'overdue' : 'in_transit';
+  // 按天比较：今天到期仍算在途，过了今天才算逾期
+  return isOverdue(date, today) ? 'overdue' : 'in_transit';
 }
 
 function getDaysRemaining(record: DataRecord, today: Date): number | null {
   const dateText = String(record.data['预计交期'] ?? '');
-  const date = extractDate(dateText);
+  const date = extractDate(dateText, today);
   if (!date) return null;
-  return Math.ceil((date.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  return daysUntil(date, today);
 }
 
 const STATUS_PRIORITY: Record<CaseStatus, number> = {

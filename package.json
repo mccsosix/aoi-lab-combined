@@ -17,12 +17,13 @@
     "verify:launcher": "node scripts/verify-launcher.mjs",
     "verify:workspace": "node scripts/verify-workspace-navigation.mjs",
     "verify:case-query-po": "node scripts/verify-case-query-po.mjs",
+    "verify:case-query-dates": "node scripts/verify-case-query-dates.mjs",
     "verify:smoke": "node scripts/smoke-browser.mjs",
     "verify:lighting-report": "node scripts/verify-lighting-report.mjs",
     "verify:lighting-report-e2e": "node scripts/verify-lighting-report-e2e.mjs",
     "lighting-report:build-template": "node scripts/lighting-report/build-template.mjs",
     "lighting-report:samples": "node scripts/lighting-report/make-samples.mjs",
-    "verify": "npm run verify:repeatability && npm run verify:correlation && npm run verify:fov && npm run verify:launcher && npm run verify:workspace && npm run verify:lighting-report"
+    "verify": "npm run verify:repeatability && npm run verify:correlation && npm run verify:fov && npm run verify:fov-recommend && npm run verify:launcher && npm run verify:workspace && npm run verify:case-query-po && npm run verify:case-query-dates && npm run verify:lighting-report"
   },
   "dependencies": {
     "echarts": "^5.6.0",
