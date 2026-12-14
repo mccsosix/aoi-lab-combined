@@ -972,3 +972,9 @@
   .lr-canvas-mode { flex-basis: 100%; }
   .lr-slot-actions { margin-left: 0; }
 }
+
+/* 草稿自动保存：恢复提示条与"已保存"小字 */
+.lr-draft-banner { margin: 0 0 16px; }
+.lr-draft-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.lr-draft-actions .lr-ghost { margin-left: 0; }
+.lr-draft-saved { margin: 0 0 12px; font-size: 12px; opacity: 0.7; }

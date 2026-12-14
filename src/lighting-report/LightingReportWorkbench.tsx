@@ -10,7 +10,7 @@
  *   ② 设备与 03 共用同一个设备库（IndexedDB），在 03 里新增的相机/镜头这里选得到。
  *   ③ 生成前先本地校验；有漏填就**不出文件**，而不是给一份带 {{xxx}} 的半成品。
  */
-import { useCallback, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import cameraDefaultsJson from "../fov/data/cameras.json";
 import lensDefaultsJson from "../fov/data/lenses.json";
 import type { Camera, Lens } from "../fov/domain/types";
@@ -56,6 +56,7 @@ import type {
   UploadedImage,
 } from "./domain/types";
 import { prepareImageFiles } from "./image-io";
+import { clearDraft, formatDraftTime, loadDraft, saveDraft, type ReportDraft } from "./draft-store";
 import ImagePageEditor from "./ImagePageEditor";
 import StationDiagramEditor from "./StationDiagramEditor";
 import templateUrl from "./assets/template.pptx?url";
@@ -129,6 +130,81 @@ export default function LightingReportWorkbench({ onBack, showBackAction = true 
   const [outcome, setOutcome] = useState<{ name: string; pages: number; warnings: string[] } | null>(null);
   const [showAdvanced, setShowAdvanced] = useState<Record<string, boolean>>({});
   const resultRef = useRef<HTMLDivElement>(null);
+
+  /* ---------- 草稿自动保存 ----------
+   * 返回首页 / 刷新页面会卸载本组件，表单与图片全部丢失。这里把可编辑内容防抖写进 IndexedDB，
+   * 下次打开时**不自动覆盖**当前表单，而是给一条「恢复上次草稿」的提示，由人决定。
+   * 是否"动过"按引用比较（state 未改动时引用不变），避免每次按键都 JSON.stringify 带图片的大对象。 */
+  const [pendingDraft, setPendingDraft] = useState<ReportDraft | null>(null);
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
+  const initialFormRef = useRef({ templateId, projectTitle, reportTitle, requirement, stations, conclusion });
+  const unsavedDraftRef = useRef<ReportDraft | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void loadDraft().then((draft) => {
+      if (active && draft) setPendingDraft(draft);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const init = initialFormRef.current;
+    const untouched =
+      templateId === init.templateId &&
+      projectTitle === init.projectTitle &&
+      reportTitle === init.reportTitle &&
+      requirement === init.requirement &&
+      stations === init.stations &&
+      conclusion === init.conclusion;
+    if (untouched) return;
+    const draft: ReportDraft = {
+      version: 1,
+      savedAt: new Date().toISOString(),
+      templateId,
+      projectTitle,
+      reportTitle,
+      requirement,
+      stations,
+      conclusion,
+    };
+    unsavedDraftRef.current = draft;
+    const timer = window.setTimeout(() => {
+      void saveDraft(draft).then((ok) => {
+        if (unsavedDraftRef.current === draft) unsavedDraftRef.current = null;
+        if (ok) setDraftSavedAt(draft.savedAt);
+      });
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [templateId, projectTitle, reportTitle, requirement, stations, conclusion]);
+
+  /* 卸载（返回首页）时把防抖窗口里还没落盘的那一版立刻写掉 */
+  useEffect(
+    () => () => {
+      const draft = unsavedDraftRef.current;
+      if (draft) void saveDraft(draft);
+    },
+    [],
+  );
+
+  const restoreDraft = useCallback((draft: ReportDraft) => {
+    setTemplateId(TEMPLATE_IDS.includes(draft.templateId) ? draft.templateId : DEFAULT_TEMPLATE_ID);
+    setProjectTitle(draft.projectTitle);
+    setReportTitle(draft.reportTitle);
+    setRequirement(draft.requirement);
+    setStations(draft.stations.length ? draft.stations : [defaultStation(0)]);
+    setConclusion(draft.conclusion);
+    setPendingDraft(null);
+    setOutcome(null);
+    setError(null);
+  }, []);
+
+  const discardDraft = useCallback(() => {
+    setPendingDraft(null);
+    void clearDraft();
+  }, []);
 
   /** 设备库只在「可见且已加载」时才可用于选型 */
   const devices: DeviceData = useMemo(
@@ -315,6 +391,28 @@ export default function LightingReportWorkbench({ onBack, showBackAction = true 
             </span>
           </div>
         </header>
+
+        {pendingDraft && (
+          <div className="lr-alert lr-alert-warn lr-draft-banner" role="status">
+            <b>发现上次未完成的草稿（{formatDraftTime(pendingDraft.savedAt)} 自动保存）</b>
+            <span>
+              「{pendingDraft.projectTitle || "未命名项目"}」· {pendingDraft.stations.length} 个工站。恢复会替换当前表单内容。
+            </span>
+            <div className="lr-draft-actions">
+              <button type="button" className="lr-ghost" onClick={() => restoreDraft(pendingDraft)}>
+                恢复草稿
+              </button>
+              <button type="button" className="lr-ghost" onClick={discardDraft}>
+                丢弃，重新开始
+              </button>
+            </div>
+          </div>
+        )}
+        {!pendingDraft && draftSavedAt && (
+          <p className="lr-draft-saved" role="status">
+            草稿已自动保存于 {formatDraftTime(draftSavedAt)}（仅存本机浏览器，返回首页或刷新后可恢复）
+          </p>
+        )}
 
         <div className="lr-body">
           <div className="lr-config">
