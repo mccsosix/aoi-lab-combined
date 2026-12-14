@@ -14,6 +14,7 @@
     "verify:fov": "node scripts/verify-fov-update.mjs",
     "verify:launcher": "node scripts/verify-launcher.mjs",
     "verify:workspace": "node scripts/verify-workspace-navigation.mjs",
+    "verify:case-query-po": "node scripts/verify-case-query-po.mjs",
     "verify:smoke": "node scripts/smoke-browser.mjs",
     "verify:lighting-report": "node scripts/verify-lighting-report.mjs",
     "verify:lighting-report-e2e": "node scripts/verify-lighting-report-e2e.mjs",

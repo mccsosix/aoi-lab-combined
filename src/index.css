@@ -772,11 +772,16 @@ nav a:hover, nav a:focus-visible { color: var(--cyan); }
 .cq-case-card.open .cq-toggle { transform: rotate(180deg); }
 .cq-case-details { display: none; margin: 0 12px 12px; border: 1px solid var(--line, #9bb0b8); overflow: auto; }
 .cq-case-card.open .cq-case-details { display: block; }
-.cq-case-details table { width: 100%; min-width: 550px; border-collapse: collapse; }
+.cq-case-details table { width: 100%; min-width: 700px; border-collapse: collapse; }
 .cq-case-details th, .cq-case-details td {
   padding: 7px 10px; border-bottom: 1px dashed #bcc9cb; text-align: left; font-size: .8rem;
 }
 .cq-case-details th { background: #f2f0e6; font: 700 .74rem/1 var(--font-geist-mono); }
+/* 采购单号：等宽、单行不折行，方便直接把卡片截图发给采购核对单号。 */
+.cq-case-details td.cq-po {
+  font-family: var(--font-geist-mono); font-size: .76rem; font-weight: 700;
+  color: var(--ink); white-space: nowrap; letter-spacing: .01em;
+}
 .cq-case-details td[data-status] { font-weight: 800; }
 .cq-case-details td[data-status="arrived"] { color: #2f9e5f; }
 .cq-case-details td[data-status="in_transit"] { color: #13999f; }

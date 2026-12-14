@@ -270,26 +270,41 @@ function buildCaseFallbackName(items: ItemStatus[]): string {
 export function getPersonCasesGrouped(
   records: DataRecord[], personName: string, allPeople: string[], today: Date,
 ): CaseGroup[] {
-  const caseMap = new Map<string, { items: ItemStatus[]; caseName: string }>();
+  const caseMap = new Map<string, { items: ItemStatus[]; caseName: string; purchaseOrders: string[] }>();
   for (const r of records) {
     const reason = String(r.data['采购单原由'] ?? '');
     const receiver = String(r.data['收货者'] ?? '');
     const applicant = String(r.data['申请人'] ?? '');
     if (!reason.includes(personName) && !receiver.includes(personName) && !applicant.includes(personName)) continue;
-    const caseNumber = String(r.data['请购单号'] ?? r.data['采购单号'] ?? '未知');
+    // 分组键优先用请购单号；该列为空时退回采购单号。这里必须用 `||`：
+    // `??` 只在 null/undefined 时回退，空字符串会把请购单号为空的记录
+    // 全并进同一个空案号里。
+    const caseNumber = String(r.data['请购单号'] || r.data['采购单号'] || '未知');
+    const purchaseOrder = String(r.data['采购单号'] ?? '').trim();
     const caseName = extractCaseName(reason, personName, allPeople);
     const status = getStatus(r, today);
     const daysRemaining = getDaysRemaining(r, today);
     const estimatedDate = String(r.data['预计交期'] ?? '');
     const item: ItemStatus = { record: r, status, daysRemaining, estimatedDate: estimatedDate || null };
-    if (!caseMap.has(caseNumber)) caseMap.set(caseNumber, { items: [], caseName });
-    caseMap.get(caseNumber)!.items.push(item);
+    if (!caseMap.has(caseNumber)) caseMap.set(caseNumber, { items: [], caseName, purchaseOrders: [] });
+    const bucket = caseMap.get(caseNumber)!;
+    bucket.items.push(item);
+    if (purchaseOrder && !bucket.purchaseOrders.includes(purchaseOrder)) {
+      bucket.purchaseOrders.push(purchaseOrder);
+    }
   }
 
   const groups: CaseGroup[] = [];
-  for (const [caseNumber, { items, caseName }] of caseMap) {
+  for (const [caseNumber, { items, caseName, purchaseOrders }] of caseMap) {
     const name = caseName || buildCaseFallbackName(items);
-    groups.push({ caseNumber, caseName: name, items, worstStatus: worstStatus(items.map((i) => i.status)), totalItems: items.length });
+    groups.push({
+      caseNumber,
+      caseName: name,
+      items,
+      worstStatus: worstStatus(items.map((i) => i.status)),
+      totalItems: items.length,
+      purchaseOrders,
+    });
   }
 
   groups.sort((a, b) => {

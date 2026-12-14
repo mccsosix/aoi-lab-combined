@@ -69,7 +69,11 @@ export default function CaseQueryTool({ onClose, showClose = true }: Props) {
     for (const { person, groups } of sources) {
       for (const group of groups) {
         if (filterStatus && group.worstStatus !== filterStatus) continue;
-        if (q && !(group.caseNumber.toLowerCase().includes(q) || group.caseName.toLowerCase().includes(q))) continue;
+        if (q && !(
+          group.caseNumber.toLowerCase().includes(q)
+          || group.caseName.toLowerCase().includes(q)
+          || group.purchaseOrders.some(po => po.toLowerCase().includes(q))
+        )) continue;
         rows.push({ person, group });
       }
     }
@@ -83,6 +87,13 @@ export default function CaseQueryTool({ onClose, showClose = true }: Props) {
   }, [resultRows]);
 
   const totalItems = useMemo(() => resultRows.reduce((s, r) => s + r.group.totalItems, 0), [resultRows]);
+
+  // 采购单号列：只有当本次结果里真的解析到单号时才显示，避免旧格式周报
+  // 整列「—」。
+  const showPurchaseOrders = useMemo(
+    () => resultRows.some(r => r.group.purchaseOrders.length > 0),
+    [resultRows],
+  );
 
   const handleFile = useCallback(async (file: File) => {
     setLoading(true); setUploadError(null); setError(null); setSelectedPerson(null);
@@ -224,11 +235,11 @@ export default function CaseQueryTool({ onClose, showClose = true }: Props) {
               </div>
             </div>
             <div className="cq-field">
-              <label htmlFor="cqCaseSearch">搜索案号或案名</label>
+              <label htmlFor="cqCaseSearch">搜索案号、案名或采购单号</label>
               <div className="cq-searchbox">
                 <input
                   id="cqCaseSearch"
-                  placeholder="输入案号或案名关键词"
+                  placeholder="输入案号、案名或采购单号关键词"
                   value={caseSearch}
                   onChange={e => setCaseSearch(e.target.value)}
                 />
@@ -304,7 +315,9 @@ export default function CaseQueryTool({ onClose, showClose = true }: Props) {
                     <table>
                       <thead>
                         <tr>
-                          <th>物件名称</th><th>规格</th><th>数量</th><th>当前状态</th>
+                          <th>物件名称</th><th>规格</th><th>数量</th>
+                          {showPurchaseOrders && <th>采购单号</th>}
+                          <th>当前状态</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -313,6 +326,9 @@ export default function CaseQueryTool({ onClose, showClose = true }: Props) {
                             <td>{String(item.record.data['品名'] ?? '-')}</td>
                             <td>{String(item.record.data['规格'] ?? '-')}</td>
                             <td>{String(item.record.data['数量'] ?? '')}{String(item.record.data['单位'] ?? '')}</td>
+                            {showPurchaseOrders && (
+                              <td className="cq-po">{String(item.record.data['采购单号'] ?? '') || '—'}</td>
+                            )}
                             <td data-status={item.status} className={item.status === 'overdue' ? 'cq-bad' : ''}>
                               {STATUS_LABELS[item.status]}
                               {item.daysRemaining !== null && (

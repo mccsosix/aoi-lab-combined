@@ -27,6 +27,8 @@ export interface CaseGroup {
   items: ItemStatus[];
   worstStatus: CaseStatus;
   totalItems: number;
+  /** 该案子下出现过的采购单号（去重、按行序），一个请购单可能拆成多张采购单。 */
+  purchaseOrders: string[];
 }
 
 export interface MeasurementProject {
