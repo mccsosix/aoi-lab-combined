@@ -1,0 +1,41 @@
+# 每次 push / PR 自动跑：类型检查 + 生产构建 + 离线单文件构建 + 源码级自检。
+# 真浏览器类自检（smoke / *-e2e / case-query-po）在 CI 里找不到 Windows 浏览器路径会自动 SKIP，不阻塞。
+# 部署 GitHub Pages 仍按原来的手动流程；确认 CI 稳定后可再加一个 deploy job。
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Type check + build (dist/)
+        run: npm run build
+
+      - name: Offline single-file build (offline/)
+        run: npm run build:offline
+
+      - name: Source-level verify
+        run: npm run verify
+
+      - name: Upload offline build
+        uses: actions/upload-artifact@v4
+        with:
+          name: aoi-lab-offline
+          path: offline/index.html
+          retention-days: 14
