@@ -12,10 +12,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 
-const root = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+// 用 fileURLToPath 而不是 URL.pathname：本仓库路径里有中文，
+// pathname 会保留 %E6... 这类百分号编码，esbuild / fs 找不到文件。
+const root = fileURLToPath(new URL('..', import.meta.url));
 const scriptsDir = path.join(root, 'scripts');
 const readJson = (p) => JSON.parse(fs.readFileSync(path.join(root, p), 'utf8'));
 

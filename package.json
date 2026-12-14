@@ -19,7 +19,7 @@
     "verify:case-query-po": "node scripts/verify-case-query-po.mjs",
     "verify:case-query-dates": "node scripts/verify-case-query-dates.mjs",
     "verify:smoke": "node scripts/smoke-browser.mjs",
-    "verify:lighting-report": "node scripts/verify-lighting-report.mjs",
+    "verify:lighting-report": "node --experimental-strip-types scripts/verify-lighting-report.mjs",
     "verify:lighting-report-e2e": "node scripts/verify-lighting-report-e2e.mjs",
     "lighting-report:build-template": "node scripts/lighting-report/build-template.mjs",
     "lighting-report:samples": "node scripts/lighting-report/make-samples.mjs",
