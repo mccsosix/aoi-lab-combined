@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, lazy, Suspense } from 'react';
 import type { ToolId } from './types';
 import Header from './components/Header';
 import Footer from './components/Footer';
@@ -6,12 +6,24 @@ import ToolCard from './components/ToolCard';
 import ToolWorkbenchNav from './components/ToolWorkbenchNav';
 import { TOOL_HELP } from './components/help-content';
 import { LabMark, QueryIcon, GeneratorIcon, FovIcon, RepeatabilityIcon, CorrelationIcon, ReportIcon } from './components/Icons';
-import CaseQueryTool from './components/case-query/CaseQueryTool';
-import SheetGeneratorTool from './components/sheet-generator/SheetGeneratorTool';
-import { FovWorkbench } from './fov/components/FovWorkbench';
-import RepeatabilityWorkbench from './repeatability/RepeatabilityWorkbench';
-import CorrelationWorkbench from './correlation/CorrelationWorkbench';
-import LightingReportWorkbench from './lighting-report/LightingReportWorkbench';
+
+// 6 个工具按需加载：首页只下载外壳，打开某个工具时才拉它自己的代码与数据
+// （echarts / exceljs / xlsx / jszip、1147+426 条设备库、04/05 内嵌 HTML 都不再压在首屏）。
+// 离线单文件构建里 vite-plugin-singlefile 会把动态 import 内联回同一个 HTML，行为不变。
+const CaseQueryTool = lazy(() => import('./components/case-query/CaseQueryTool'));
+const SheetGeneratorTool = lazy(() => import('./components/sheet-generator/SheetGeneratorTool'));
+const FovWorkbench = lazy(() => import('./fov/components/FovWorkbench').then((m) => ({ default: m.FovWorkbench })));
+const RepeatabilityWorkbench = lazy(() => import('./repeatability/RepeatabilityWorkbench'));
+const CorrelationWorkbench = lazy(() => import('./correlation/CorrelationWorkbench'));
+const LightingReportWorkbench = lazy(() => import('./lighting-report/LightingReportWorkbench'));
+
+function ToolLoading() {
+  return (
+    <div className="tool-loading" role="status" aria-live="polite">
+      工具加载中…
+    </div>
+  );
+}
 
 type OpenToolId = Exclude<ToolId, null>;
 
@@ -191,12 +203,14 @@ export default function App() {
               />
             )}
             <div className="workbench-content">
+              <Suspense fallback={<ToolLoading />}>
               {activeTool === 'case-query' && <CaseQueryTool onClose={handleClose} showClose={false} />}
               {activeTool === 'sheet-generator' && <SheetGeneratorTool onClose={handleClose} showClose={false} />}
               {activeTool === 'fov' && <FovWorkbench onBack={handleClose} showBackAction={false} />}
               {activeTool === 'repeatability' && <RepeatabilityWorkbench onBack={handleClose} />}
               {activeTool === 'correlation' && <CorrelationWorkbench onBack={handleClose} />}
               {activeTool === 'lighting-report' && <LightingReportWorkbench onBack={handleClose} showBackAction={false} />}
+              </Suspense>
             </div>
           </section>
         )}

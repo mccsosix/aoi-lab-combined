@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useState } from "react";
 import type { Camera, Lens } from "../domain/types";
 import { Modal } from "./Modal";

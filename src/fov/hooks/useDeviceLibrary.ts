@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Camera, Lens } from "../domain/types";
 import type { DefaultDeviceData, DeviceKind, DeviceRepository } from "../storage/db";

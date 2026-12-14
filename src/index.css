@@ -1009,3 +1009,14 @@ footer p { margin: 0; } footer span { color: var(--cyan); }
   border-color: var(--ink) !important; font-weight: 800;
 }
 .vpp-import-btn:hover { background: var(--orange) !important; color: var(--ink); }
+
+/* 工具按需加载时的占位（React.lazy + Suspense） */
+.tool-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 240px;
+  color: var(--muted, #6b7280);
+  font-size: 14px;
+  letter-spacing: 0.04em;
+}

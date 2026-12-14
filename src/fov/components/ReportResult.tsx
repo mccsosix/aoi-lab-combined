@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useState } from "react";
 import { buildReportResult, formatReportText } from "../domain/report";
 import type { Camera, CompatibilityResult, FovResult, Lens } from "../domain/types";

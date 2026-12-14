@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import type { DeviceRepository } from "../storage/db";
 import { applyImport, exportBackup, previewImport, type ConflictDecision, type ImportPreview } from "../storage/backup";
@@ -12,7 +10,7 @@ export function BackupModal({ open, onClose, repository, onChanged }: { open: bo
   const download = async () => {
     const blob = new Blob([await exportBackup(repository)], { type: "application/json" });
     const url = URL.createObjectURL(blob); const link = document.createElement("a");
-    link.href = url; link.download = `aoi-lab-fov-backup-${new Date().toISOString().slice(0, 10)}.json`; link.click(); URL.revokeObjectURL(url);
+    link.href = url; link.download = `aoi-lab-fov-backup-${new Date().toISOString().slice(0, 10)}.json`; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 10000);
   };
   const readFile = async (file?: File) => { if (!file) return; setDecisions({}); setMessage(null); setPreview(await previewImport(repository, await file.text())); };
   const apply = async () => {
